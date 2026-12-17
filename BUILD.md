@@ -64,11 +64,9 @@ The app supports three voice recognition modes, selectable in **Settings → Voi
 |------|---------|-------|
 | Node.js | ≥ 22 LTS | `node --version` |
 | npm | ≥ 10 | bundled with Node |
-| Ionic CLI | ≥ 7 | `npm i -g @ionic/cli` |
 | Angular CLI | ≥ 20 | installed locally via npm |
-| Java JDK | 17 or **21** | `java -version`; required by Android Gradle. **Java 22+ is not supported by Gradle 8.x** — see [Troubleshooting](#troubleshooting) |
-| Android Studio | Hedgehog+ (2023.1+) | includes SDK, emulator |
-| Android SDK | API 36 (target) | install via SDK Manager |
+| Java JDK | 21 | Capacitor 8 compiles Java 21 sources. Set `JAVA_HOME` to the JDK directory. |
+| Android SDK | Platform 36 and Build Tools 35.0.0 | Install via Android Studio's SDK Manager. |
 | Git | any | |
 
 > **Android SDK environment variables** — add these to your shell profile:
@@ -84,18 +82,30 @@ The app supports three voice recognition modes, selectable in **Settings → Voi
 ```bash
 git clone <repo-url> robopet
 cd robopet/mobile
-npm install
+npm ci
 ```
 
 ---
 
-## Step 2 — Build the web assets
+### Debug APK in one command
+
+From `mobile/` on Linux or macOS, run this after installing dependencies and whenever you change the app.
+
+```bash
+npm run build:android:debug
+```
+
+This builds the production web assets, creates or syncs the Capacitor Android project, then runs Gradle's `:app:assembleDebug`. The signed debug APK is at `android/app/build/outputs/apk/debug/app-debug.apk` relative to `mobile/`.
+
+When `JAVA_HOME` is unset, the script uses `mobile/.cache/jdk-21` if present. On Linux it detects `~/Android/Sdk` by default. You can skip to step 6 after a successful build.
+
+## Step 2 — Build the web assets manually
 
 ```bash
 npm run build
 ```
 
-Both commands output compiled assets to `mobile/www/`. Verify:
+This command outputs compiled assets to `mobile/www/`. Verify:
 
 ```bash
 ls www/
@@ -118,9 +128,9 @@ This creates `mobile/android/` — a standard Android Gradle project that Androi
 
 ---
 
-## Step 4 — Add required Android permissions
+## Step 4 — Check Android permissions
 
-Edit `mobile/android/app/src/main/AndroidManifest.xml` and ensure these permissions are present:
+The `capacitor:sync:after` hook adds these permissions to `mobile/android/app/src/main/AndroidManifest.xml` automatically on add and sync.
 
 ```xml
 <uses-permission android:name="android.permission.CAMERA" />
@@ -138,8 +148,8 @@ Edit `mobile/android/app/src/main/AndroidManifest.xml` and ensure these permissi
 ### Debug build (for testing)
 
 ```bash
-cd mobile/android
-./gradlew assembleDebug
+cd android  # from mobile/
+./gradlew :app:assembleDebug
 ```
 
 Output:
@@ -192,14 +202,14 @@ mobile/android/app/build/outputs/apk/debug/app-debug.apk
 
 ## Step 6 — Install and run on a device
 
-Connect your Android device with **USB debugging** enabled, or start an emulator (x86_64 AVD).
+Connect your Android device with **USB debugging** enabled, or start an emulator (x86_64 AVD). Run these commands from the repository root.
 
 ```bash
 # Check connected devices
 adb devices
 
 # Install the debug APK
-adb install mobile/android/app/build/outputs/apk/debug/app-debug.apk
+adb install -r mobile/android/app/build/outputs/apk/debug/app-debug.apk
 
 # Stream logs
 adb logcat -s "Capacitor"
@@ -208,6 +218,7 @@ adb logcat -s "Capacitor"
 You can also open the project directly in Android Studio and use **Run ▶** to build, deploy, and debug in one step:
 
 ```bash
+cd mobile
 npx cap open android
 ```
 
@@ -262,23 +273,17 @@ Before building a release APK:
 ## Quick Reference — Full Build Sequence
 
 ```bash
-# 1. Install dependencies (once)
-cd mobile && npm install
+# From the repository root
+cd mobile
+npm ci  # first build or after dependency changes
+npm run build:android:debug
+cd ..
 
-# 2. Build web assets
-npm run build
-
-# 3. Sync Capacitor (MUST run after every web build)
-npx cap sync android
-
-# 4. Build APK
-cd android && ./gradlew assembleDebug && cd ../..
-
-# 5. Deploy
-adb install mobile/android/app/build/outputs/apk/debug/app-debug.apk
+# Deploy
+adb install -r mobile/android/app/build/outputs/apk/debug/app-debug.apk
 ```
 
-> **Important:** always run `npx cap sync android` after `npm run build:*`. Without it the Android project uses stale web assets from the previous build.
+> If you build the web assets manually with `npm run build`, run `npx cap sync android` before Gradle. The debug script handles this automatically.
 
 ---
 
@@ -292,12 +297,12 @@ adb install mobile/android/app/build/outputs/apk/debug/app-debug.apk
 | TTS not speaking | Language not installed on device | Install the required language pack in Android Settings → Text-to-Speech |
 | Build error: SDK not found | `ANDROID_HOME` not set | Export `ANDROID_HOME` and add `platform-tools` to `PATH` |
 | i18n strings not updated | XLIFF files out of sync | Run `npm run extract-i18n`, update `messages.ru.xlf`, rebuild |
-| `Unsupported class file major version 6x` | Gradle 8.x does not support Java 22+ | Set `org.gradle.java.home` in `android/gradle.properties` to a JDK 17 or 21 path (see below) |
+| `invalid source release: 21` or `Unsupported class file major version` | Incompatible JDK | Use JDK 21 for Gradle (see below) |
 | Speech recognition permission denied (`capacitor` mode) | Runtime permission not granted | The app requests it on first mic press; check App Settings → Permissions on the device |
 
 ### Fixing the Java version error
 
-If your default `java` is version 22 or higher (check with `java -version`), Gradle will refuse to run with an error like `Unsupported class file major version 6x`. Fix it by pinning Gradle to JDK 21 in `mobile/android/gradle.properties`:
+Set `JAVA_HOME` to JDK 21 before running the build. If you also use Android Studio, select JDK 21 as the Gradle JDK in its settings. You can pin the Gradle daemon to that JDK in `mobile/android/gradle.properties` as well.
 
 ```properties
 org.gradle.java.home=/path/to/jdk-21
