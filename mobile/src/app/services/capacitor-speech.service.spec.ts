@@ -55,4 +55,35 @@ describe('Capacitor speech release', () => {
     service.stopListening(); tick(500); flushMicrotasks();
     expect(plugin.start).toHaveBeenCalledTimes(2);
   }));
+
+  it('keeps the Auto binding between phrases and releases it once on exit', fakeAsync(() => {
+    (service as any).autoRecognition = plugin;
+    plugin.start.and.resolveTo({matches: ['  Привет  ']});
+    const results: string[] = [];
+    service.listenOnce('ru-RU').then(text => results.push(text));
+    flushMicrotasks();
+    plugin.start.and.resolveTo({matches: ['Как дела']});
+    service.listenOnce('ru-RU').then(text => results.push(text));
+    flushMicrotasks();
+    expect(results).toEqual(['Привет', 'Как дела']);
+    expect(plugin.stop).not.toHaveBeenCalled();
+    service.closeAuto(); service.closeAuto();
+    expect(plugin.stop).toHaveBeenCalledTimes(1);
+  }));
+
+  it('ignores a late result while the next session is listening', fakeAsync(() => {
+    (service as any).autoRecognition = plugin;
+    let finish!: (value: {matches: string[]}) => void;
+    plugin.start.and.returnValue(new Promise(resolve => finish = resolve));
+    let result: string | undefined;
+    service.listenOnce('ru-RU').then(text => result = text);
+    service.stopListening(); flushMicrotasks();
+    expect(result).toBe('');
+    plugin.start.and.returnValue(new Promise(() => {}));
+    service.listenOnce('ru-RU');
+    finish({matches: ['Устаревший текст']}); flushMicrotasks();
+    expect(result).toBe('');
+    expect(plugin.start).toHaveBeenCalledTimes(2);
+    service.stopListening(); flushMicrotasks();
+  }));
 });

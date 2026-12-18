@@ -3,7 +3,9 @@ import { SupertonicService } from './services/supertonic.service';
 import { normalizeSttMode } from './services/chat.service';
 import { GigaAmService } from './services/gigaam.service';
 import { Component, OnInit } from '@angular/core';
+import { Capacitor } from '@capacitor/core';
 import { Preferences } from '@capacitor/preferences';
+import { SplashScreen } from '@capacitor/splash-screen';
 import { TranslocoService } from '@jsverse/transloco';
 
 @Component({
@@ -13,10 +15,18 @@ import { TranslocoService } from '@jsverse/transloco';
   standalone: false,
 })
 export class AppComponent implements OnInit {
+  private launchPending = Capacitor.isNativePlatform();
+
   constructor(private transloco: TranslocoService, public gigaam: GigaAmService, private supertonic: SupertonicService,
               private piper: PiperService) {}
 
   get offlineTts() { return this.piper.dialogOpen ? this.piper : this.supertonic; }
+
+  hideLaunchScreen(): void {
+    if (!this.launchPending) return;
+    this.launchPending = false;
+    void SplashScreen.hide().catch(error => console.warn('Could not hide splash screen', error));
+  }
 
   async ngOnInit(): Promise<void> {
     const { value: deviceId } = await Preferences.get({ key: 'deviceId' });

@@ -10,6 +10,14 @@ with a separate foreground, background and a monochrome version for themed icons
 The foreground insets match the original 1312 × 1199 canvas. Check the ear tips
 under a circular launcher mask if replacing the art.
 
+## Launch screen
+
+The sync hook applies `RoboPetLaunchTheme` to the launch activity. Android 12+
+uses the adaptive launcher icon directly. Android 7–11 use the same head and
+gradient in a 288dp drawable for the AndroidX splash mask. The first Ionic
+page activation dismisses the splash, with an eight-second fallback if
+startup fails. To check a cold launch, force-stop RoboPet and tap its icon.
+
 ## Original ImageGen prompt
 
 Built-in ImageGen, transparent background.

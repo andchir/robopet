@@ -1,6 +1,7 @@
 import { PiperService } from '../../services/piper.service';
 import { PIPER_VOICES, piperLanguage, piperVoice, savedPiperVoice } from '../../services/piper-voices';
 import { DEFAULT_LLM_MODEL, loadLlmModel } from '../../services/llm-defaults';
+import { CHAT_ROLES, loadRoleSettings, RoleSettings, saveRoleSettings } from '../../services/chat-roles';
 import { SupertonicService } from '../../services/supertonic.service';
 import { VoiceService } from '../../services/voice.service';
 import { GigaAmService } from '../../services/gigaam.service';
@@ -38,6 +39,11 @@ export class SettingsPage implements OnInit {
   previewing = false;
   readonly preparingVoice$ = this.voice.isPreparing$;
   robotName = 'RoboPet';
+  readonly roles = CHAT_ROLES;
+  roleSettings: RoleSettings = {role: 'standard', customPrompt: ''};
+  get missingRolePrompt(): boolean {
+    return this.roleSettings.role === 'custom' && !this.roleSettings.customPrompt.trim();
+  }
   sttMode: SttMode = 'gigaam';
   llmBaseUrl = 'https://api.openai.com/v1';
   llmApiKey = '';
@@ -63,6 +69,7 @@ export class SettingsPage implements OnInit {
     const camera = await Preferences.get({ key: 'cameraPosition' });
     const lang = await Preferences.get({ key: 'ttsLang' });
     const name = await Preferences.get({ key: 'robotName' });
+    this.roleSettings = await loadRoleSettings();
     const sttMode = await Preferences.get({ key: 'sttMode' });
     const llmBaseUrl = await Preferences.get({ key: 'llmBaseUrl' });
     const llmApiKey = await Preferences.get({ key: 'llmApiKey' });
@@ -96,6 +103,7 @@ export class SettingsPage implements OnInit {
   ionViewWillLeave(): void {if (this.previewing) void this.voice.stopSpeaking();}
 
   async save(): Promise<void> {
+    if (this.missingRolePrompt) return;
     await this.voice.stopSpeaking();
     await Preferences.set({key: 'ttsEngine', value: this.ttsEngine});
     await Preferences.set({key: 'ttsVoice', value: this.ttsVoice});
@@ -105,6 +113,7 @@ export class SettingsPage implements OnInit {
     await Preferences.set({ key: 'cameraPosition', value: this.cameraPosition });
     await Preferences.set({ key: 'ttsLang', value: this.ttsLang });
     await Preferences.set({ key: 'robotName', value: this.robotName });
+    await saveRoleSettings(this.roleSettings);
     await Preferences.set({ key: 'sttMode', value: this.sttMode });
     await Preferences.set({ key: 'llmBaseUrl', value: this.llmBaseUrl });
     await Preferences.set({ key: 'llmApiKey', value: this.llmApiKey });
@@ -115,6 +124,7 @@ export class SettingsPage implements OnInit {
 
     this.chatService.setLanguage(langCode);
     this.chatService.setRobotName(this.robotName);
+    this.chatService.setRole(this.roleSettings);
     this.chatService.setSttMode(this.sttMode);
 
     const llmSettings: LlmSettings = {

@@ -1,10 +1,10 @@
 import { Component, HostListener, OnDestroy, OnInit } from '@angular/core';
 import { Preferences } from '@capacitor/preferences';
-import { Observable, Subscription, combineLatest, map } from 'rxjs';
+import { Observable, Subscription, combineLatest, distinctUntilChanged, map } from 'rxjs';
 import { VoiceService } from '../../services/voice.service';
 import { normalizeSttMode, ChatService } from '../../services/chat.service';
 import { GigaAmService } from '../../services/gigaam.service';
-import { NativeSpeechService } from '../../services/native-speech.service';
+import { NativeSpeechError, NativeSpeechService } from '../../services/native-speech.service';
 import { CapacitorSpeechService } from '../../services/capacitor-speech.service';
 import { VadService } from '../../services/vad.service';
 import { SpeechStreamService } from '../../services/speech-stream.service';
@@ -174,6 +174,7 @@ export class VoiceButtonComponent implements OnInit, OnDestroy {
     this.pointerId = null;
     this.stopAutoMode();
     if (!this.autoMode) return;
+    this.voiceError = '';
     await this.pressPromise;
     await this.releasePromise;
     await this.stopping;
@@ -194,16 +195,28 @@ export class VoiceButtonComponent implements OnInit, OnDestroy {
 
   private async startAutoMode(): Promise<void> {
     const generation = this.generation;
-    if (this.chatService.getSttMode() === 'gigaam') await this.gigaamService.initialize(this.chatService.getLanguage());
+    const mode = this.chatService.getSttMode();
+    if (mode === 'gigaam') await this.gigaamService.initialize(this.chatService.getLanguage());
     if (!this.autoMode || generation !== this.generation) return;
-    const granted = await this.ensurePermission();
-    if (!granted) {
-      console.error('[AutoMode] Permission denied — cannot start auto mode');
-      this.autoMode = false;
+    if (!await this.ensurePermission()) throw new Error('Нет доступа к микрофону');
+    if (!this.autoMode || generation !== this.generation) return;
+    if (mode === 'native' || mode === 'capacitor') {
+      // Both Android recognizers own the microphone and detect pauses.
+      // A separate WebView VAD stream would compete for audio capture.
+      const available = mode === 'native'
+        ? this.nativeSpeechService.isSupported()
+        : await this.capacitorSpeechService.isAvailable();
+      if (!this.autoMode || generation !== this.generation) return;
+      if (!available) {
+        throw new Error('Распознавание речи недоступно на этом устройстве');
+      }
+      this.autoModeSubs.push(this.voiceService.isSpeaking$.pipe(distinctUntilChanged()).subscribe(speaking => {
+        if (speaking) this.discardActiveStt();
+        else void this.listenAutoUtterances(mode, this.generation);
+      }));
       return;
     }
 
-    if (!this.autoMode || generation !== this.generation) return;
     await this.vadService.start();
     if (!this.autoMode || generation !== this.generation) { this.vadService.stop(); return; }
 
@@ -255,9 +268,50 @@ export class VoiceButtonComponent implements OnInit, OnDestroy {
     console.log('[AutoMode] Subscriptions set up, autoMode is active');
   }
 
+  private async listenAutoUtterances(mode: 'native' | 'capacitor', generation: number): Promise<void> {
+    const language = this.chatService.getLanguage() === 'ru' ? 'ru-RU' : 'en-US';
+    const active = () => this.autoMode && generation === this.generation && !this.currentlySpeaking;
+    let retriedCapture = false;
+    await this.stopping;
+    while (active()) {
+      try {
+        let text: string;
+        if (mode === 'capacitor') {
+          this.capacitorListenPromise = this.capacitorSpeechService.listenOnce(language);
+          text = await this.capacitorListenPromise;
+        } else {
+          this.nativeListenPromise = this.nativeSpeechService.startListening(language, {continuous: false});
+          text = await this.nativeListenPromise;
+        }
+        if (!active()) return;
+        if (mode === 'capacitor') this.capacitorListenPromise = null;
+        else this.nativeListenPromise = null;
+        retriedCapture = false;
+        if (text.trim()) this.chatService.processMessage(text);
+      } catch (error) {
+        if (!active()) return;
+        // Android may still be releasing the previous capture session.
+        const captureError = mode === 'capacitor'
+          ? (error as {code?: string} | null)?.code === 'CAPTURE_BUSY'
+          : error instanceof NativeSpeechError && error.code === 'audio-capture';
+        if (!captureError || retriedCapture) {
+          this.voiceError = error instanceof Error ? error.message : String(error);
+          this.stopCapture();
+          return;
+        }
+        retriedCapture = true;
+      }
+      if (!active()) return;
+      // Leave time for Android to release the microphone, including after
+      // a no-speech timeout. Stop or TTS invalidates this generation.
+      await new Promise<void>(resolve => setTimeout(resolve, retriedCapture ? 500 : 200));
+    }
+  }
+
   private stopAutoMode(): void {
     console.log('[AutoMode] stopAutoMode() called');
     this.discardActiveStt();
+    this.capacitorSpeechService.closeAuto();
     this.vadService.stop();
     this.autoModeSubs.forEach(s => s.unsubscribe());
     this.autoModeSubs = [];

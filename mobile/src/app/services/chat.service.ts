@@ -3,7 +3,8 @@ import { Injectable, OnDestroy } from '@angular/core';
 import { Observable, Subject } from 'rxjs';
 import { Emotion, RobotResponse } from '../models/types';
 
-type Intent = 'greeting' | 'who_are_you' | 'how_are_you' | 'bye' | 'what_can_you_do' | 'default' | 'thinking';
+import { buildSystemPrompt, RoleSettings } from './chat-roles';
+import { Intent, ROLE_REPLIES } from './role-replies';
 
 const INTENT_EMOTIONS: Record<Intent, Emotion> = {
   greeting: 'happy',
@@ -14,14 +15,6 @@ const INTENT_EMOTIONS: Record<Intent, Emotion> = {
   default: 'thinking',
   thinking: 'thinking'
 };
-
-const SYSTEM_PROMPT =
-  'You are a friendly robot pet named {name}. ' +
-  'You live in your owner\'s phone and communicate with them by voice. ' +
-  'You see the world through the phone\'s camera and can comment on what you see. ' +
-  'Answer briefly (1-3 sentences), in a friendly and characterful way. ' +
-  'If shown objects or gestures — react to them. ' +
-  'Reply in the same language the user spoke to you.';
 
 const RESPONSES: Record<string, Record<Intent, string[]>> = {
   en: {
@@ -240,6 +233,7 @@ const MAX_HISTORY = 20;
 export class ChatService implements OnDestroy {
   private language = 'en';
   private robotName = 'RoboPet';
+  private roleSettings: RoleSettings = {role: 'standard', customPrompt: ''};
   private sttMode: SttMode = 'gigaam';
   private llmSettings: LlmSettings = { baseUrl: '', apiKey: '', modelName: '' };
   private readonly response$ = new Subject<RobotResponse>();
@@ -278,6 +272,17 @@ export class ChatService implements OnDestroy {
 
   setRobotName(name: string): void {
     this.robotName = name;
+  }
+
+  setRole({role, customPrompt}: RoleSettings): void {
+    const prompt = role === 'custom' ? customPrompt.trim() : '';
+    if (role === this.roleSettings.role && prompt === this.roleSettings.customPrompt) return;
+    this.llmAbortController?.abort();
+    this.llmAbortController = null;
+    this.isInLlmCycle = false;
+    this.skipThinkingPhrase = false;
+    this.clearHistory();
+    this.roleSettings = {role, customPrompt: prompt};
   }
 
   getLanguage(): string {
@@ -339,7 +344,7 @@ export class ChatService implements OnDestroy {
     try {
       const { baseUrl, apiKey, modelName } = this.llmSettings;
       const url = `${baseUrl.replace(/\/$/, '')}/chat/completions`;
-      const systemPrompt = SYSTEM_PROMPT.replace('{name}', this.robotName);
+      const systemPrompt = buildSystemPrompt(this.robotName, this.roleSettings);
       const response = await fetch(url, {
         signal,
         method: 'POST',
@@ -380,10 +385,18 @@ export class ChatService implements OnDestroy {
     }
   }
 
+  private localPhrase(intent: Intent): string {
+    const lang = this.language === 'ru' ? 'ru' : 'en';
+    const {role} = this.roleSettings;
+    const phrase = role === 'standard' || role === 'custom'
+      ? pickRandom(RESPONSES[lang][intent])
+      : ROLE_REPLIES[lang][role][intent];
+    return phrase.replace('{name}', () => this.robotName);
+  }
+
   private replyLocally(userText: string, strict = false): void {
     const intent = detectIntent(userText, this.language, strict, this.robotName);
-    const responses = RESPONSES[this.language] ?? RESPONSES['en'];
-    const text = pickRandom(responses[intent]).replace('{name}', this.robotName);
+    const text = this.localPhrase(intent);
     this.addToHistory({role: 'assistant', content: text});
     this.response$.next({text, emotion: INTENT_EMOTIONS[intent]});
   }
@@ -397,15 +410,16 @@ export class ChatService implements OnDestroy {
     this.addToHistory({role: 'user', content: userText});
 
     const apiAvailable = navigator.onLine !== false && this.isLlmConfigured() && !this.apiUnavailable;
-    if (!apiAvailable || detectIntent(userText, this.language, true, this.robotName) !== 'default') {
+    // Only the model can interpret a user-defined role, even for greetings.
+    if (!apiAvailable || (this.roleSettings.role !== 'custom' &&
+        detectIntent(userText, this.language, true, this.robotName) !== 'default')) {
       this.skipThinkingPhrase = false;
       this.replyLocally(userText, !!apiAvailable);
       return;
     }
 
     if (!this.skipThinkingPhrase) {
-      const responses = RESPONSES[this.language] ?? RESPONSES['en'];
-      this.response$.next({text: pickRandom(responses.thinking), emotion: 'thinking'});
+      this.response$.next({text: this.localPhrase('thinking'), emotion: 'thinking'});
     }
     this.skipThinkingPhrase = false;
     this.isInLlmCycle = true;

@@ -6,6 +6,12 @@ import { SpeechStreamService } from './speech-stream.service';
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type SpeechRecognitionCtor = new () => any;
 
+export class NativeSpeechError extends Error {
+  constructor(readonly code: string) {
+    super(`Ошибка распознавания: ${code}`);
+  }
+}
+
 @Injectable({ providedIn: 'root' })
 export class NativeSpeechService {
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -47,13 +53,13 @@ export class NativeSpeechService {
   }
 
   /**
-   * Start continuous speech recognition.
+   * Auto uses a single utterance so the recognizer detects the pause itself.
    * Returns a Promise that resolves with the full transcript once
    * {@link stopListening} is called (or recognition ends on its own).
    *
    * @param language BCP-47 tag, e.g. "en-US" or "ru-RU".
    */
-  async startListening(language: string): Promise<string> {
+  async startListening(language: string, {continuous = true} = {}): Promise<string> {
     const generation = this.startGeneration;
     await this.sessionEndPromise;
     if (generation !== this.startGeneration) return '';
@@ -71,7 +77,7 @@ export class NativeSpeechService {
 
       const rec = new SR();
       rec.lang = language;
-      rec.continuous = true;
+      rec.continuous = continuous;
       // Interim results let us stream words to the visualization layer as
       // they're recognized — the final transcript still aggregates only the
       // `isFinal` chunks, so the chat side of the app is unaffected.
@@ -122,7 +128,7 @@ export class NativeSpeechService {
           // the browser fully tears down this one (onend hasn't fired yet).
         } else {
           if (this.resultReject) {
-            this.resultReject(new Error(`Ошибка распознавания: ${event.error}`));
+            this.resultReject(new NativeSpeechError(event.error));
             this.resultResolve = null;
             this.resultReject = null;
           }
@@ -148,6 +154,7 @@ export class NativeSpeechService {
       try {
         rec.start();
       } catch (err) {
+        this.recognition = null;
         this.resultResolve = null;
         this.resultReject = null;
         resolveSessionEnd();

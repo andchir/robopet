@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources xmlns:tools="http://schemas.android.com/tools">
+    <style name="RoboPetLaunchTheme" parent="Theme.SplashScreen">
+        <item name="windowSplashScreenBackground">#F4F6F8</item>
+        <item name="windowSplashScreenAnimatedIcon">@drawable/robopet_splash_icon</item>
+        <item name="android:windowSplashScreenBehavior" tools:targetApi="33">icon_preferred</item>
+        <item name="postSplashScreenTheme">@style/AppTheme.NoActionBar</item>
+    </style>
+</resources>

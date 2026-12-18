@@ -1,5 +1,5 @@
 <ion-app>
-  <ion-router-outlet></ion-router-outlet>
+  <ion-router-outlet (activate)="hideLaunchScreen()"></ion-router-outlet>
   <ion-modal class="model-dialog" [isOpen]="gigaam.dialogOpen" [backdropDismiss]="!gigaam.downloading" [canDismiss]="!gigaam.downloading" (didDismiss)="gigaam.dialogOpen = false">
     <ng-template>
       <ion-header><ion-toolbar><ion-title>GigaAM</ion-title></ion-toolbar></ion-header>

@@ -1,12 +1,18 @@
 import { Injectable } from '@angular/core';
 import { BehaviorSubject, Observable } from 'rxjs';
-import { PluginListenerHandle } from '@capacitor/core';
+import { Capacitor, PluginListenerHandle, registerPlugin } from '@capacitor/core';
 import { SpeechRecognition } from '@capacitor-community/speech-recognition';
 import { SpeechStreamService } from './speech-stream.service';
+
+// The community plugin recreates SpeechRecognizer on each start. In Auto
+// Android can disconnect the next session while releasing the previous one.
+const autoSpeech = registerPlugin<Pick<typeof SpeechRecognition, 'start' | 'stop'>>('AutoSpeech');
 
 @Injectable({ providedIn: 'root' })
 export class CapacitorSpeechService {
   private readonly recognition = SpeechRecognition;
+  private readonly autoRecognition = Capacitor.getPlatform() === 'android' ? autoSpeech : SpeechRecognition;
+  private autoOpen = false;
   private readonly listening$ = new BehaviorSubject<boolean>(false);
   private readonly processing$ = new BehaviorSubject<boolean>(false);
   private listenPromise: Promise<string> | null = null;
@@ -25,7 +31,7 @@ export class CapacitorSpeechService {
 
   async isAvailable(): Promise<boolean> {
     try {
-      const { available } = await SpeechRecognition.available();
+      const { available } = await this.recognition.available();
       return available;
     } catch {
       return false;
@@ -34,11 +40,51 @@ export class CapacitorSpeechService {
 
   async requestPermissions(): Promise<boolean> {
     try {
-      const status = await SpeechRecognition.requestPermissions();
+      const status = await this.recognition.requestPermissions();
       return status.speechRecognition === 'granted';
     } catch {
       return false;
     }
+  }
+
+  /** In Auto, let Android own both the microphone and the end-of-speech decision. */
+  listenOnce(language: string): Promise<string> {
+    if (this.listenPromise) return this.listenPromise;
+    this.speechStream.startSession();
+    this.listening$.next(true);
+    this.autoOpen = true;
+    let stopped = false;
+    const cancelled = new Promise<void>(resolve => {
+      this.markStopRequested = () => {
+        stopped = true;
+        this.markStopRequested = null;
+        // The Android plugin may never settle stop() or send a final result.
+        resolve();
+        this.closeAuto();
+      };
+    });
+    // With partialResults enabled, start() resolves immediately and later
+    // errors (including silence timeouts) cannot reach the caller.
+    const result = this.autoRecognition.start({language, maxResults: 1, partialResults: false, popup: false});
+    this.listenPromise = Promise.race([result, cancelled]).then(response => {
+      if (stopped) return '';
+      const text = response?.matches?.[0]?.trim() ?? '';
+      if (text) this.speechStream.feedCumulative(text);
+      return text;
+    }).finally(() => {
+      this.listening$.next(false);
+      this.processing$.next(false);
+      this.listenPromise = null;
+      this.markStopRequested = null;
+    });
+    return this.listenPromise;
+  }
+
+  /** Release the idle Android service binding when leaving Auto. */
+  closeAuto(): void {
+    if (!this.autoOpen) return;
+    this.autoOpen = false;
+    void this.autoRecognition.stop().catch(() => {});
   }
 
   /**
@@ -109,7 +155,7 @@ export class CapacitorSpeechService {
     return this.listenPromise;
   }
 
-  /** Set by {@link startListening} so {@link stopListening} can flip it. */
+  /** Ends the active session, discarding the transcript in Auto. */
   private markStopRequested: (() => void) | null = null;
 
   /** Stop listening and wait for final result. */

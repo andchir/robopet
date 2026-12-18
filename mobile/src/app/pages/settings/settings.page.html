@@ -22,6 +22,32 @@
 
     <ion-item>
       <ion-select
+        [label]="'settings.robot-role' | transloco"
+        labelPlacement="stacked"
+        interface="popover"
+        [helperText]="'settings.role-hint' | transloco"
+        [(ngModel)]="roleSettings.role">
+        <ion-select-option *ngFor="let role of roles" [value]="role">
+          {{ ('settings.roles.' + role) | transloco }}
+        </ion-select-option>
+      </ion-select>
+    </ion-item>
+
+    <ion-item *ngIf="roleSettings.role === 'custom'">
+      <ion-textarea
+        [label]="'settings.custom-role' | transloco"
+        labelPlacement="stacked"
+        [placeholder]="'settings.custom-role-placeholder' | transloco"
+        [helperText]="'settings.custom-role-hint' | transloco"
+        [rows]="3"
+        [autoGrow]="true"
+        required
+        [(ngModel)]="roleSettings.customPrompt">
+      </ion-textarea>
+    </ion-item>
+
+    <ion-item>
+      <ion-select
         [label]="'settings.language' | transloco"
         labelPlacement="stacked"
         [(ngModel)]="ttsLang"
@@ -137,7 +163,7 @@
   </section>
 
   <div class="settings-actions">
-    <ion-button expand="block" color="success" (click)="save()">
+    <ion-button expand="block" color="success" [disabled]="missingRolePrompt" (click)="save()">
       <ion-icon name="checkmark-outline" slot="start"></ion-icon>
       {{ 'settings.save' | transloco }}
     </ion-button>

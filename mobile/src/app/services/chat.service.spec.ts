@@ -1,5 +1,6 @@
 import { fakeAsync, flushMicrotasks, tick } from '@angular/core/testing';
 import { ChatService, detectIntent } from './chat.service';
+import { CHAT_ROLES } from './chat-roles';
 import { RobotResponse } from '../models/types';
 
 describe('Local intent confidence', () => {
@@ -40,6 +41,68 @@ describe('Chat API availability', () => {
     fetchSpy = spyOn(window, 'fetch');
   });
   afterEach(() => service.ngOnDestroy());
+  it('uses distinct localized preset introductions without an API call', () => {
+    service.setRobotName('Sparky');
+    for (const [lang, question] of [['ru', 'Кто ты?'], ['en', 'Who are you?']]) {
+      service.setLanguage(lang);
+      const answers = new Set<string>();
+      for (const role of CHAT_ROLES) {
+        if (role === 'custom') continue;
+        service.setRole({role, customPrompt: ''});
+        service.processMessage(question);
+        const answer = responses[responses.length - 1].text;
+        expect(answer).toContain('Sparky');
+        expect(/[а-я]/i.test(answer)).toBe(lang === 'ru');
+        answers.add(answer);
+      }
+      expect(answers.size).toBe(7);
+    }
+    expect(fetchSpy).not.toHaveBeenCalled();
+  });
+
+  it('sends even greetings with custom instructions and starts fresh when the role changes', fakeAsync(() => {
+    fetchSpy.and.resolveTo({ok: true, json: async () => ({choices: [{message: {content: 'На связи!'}}]})});
+    service.processMessage('Как дела?');
+    const custom = {role: 'custom', customPrompt: 'Говори как капитан.'} as const;
+    service.setRole(custom);
+    service.processMessage('Привет');
+    flushMicrotasks();
+    const messages = JSON.parse(fetchSpy.calls.mostRecent().args[1].body).messages;
+    expect(messages.length).toBe(2);
+    expect(messages[0].role).toBe('system');
+    expect(messages[0].content).toContain(custom.customPrompt);
+    expect(messages[1]).toEqual({role: 'user', content: 'Привет'});
+    service.setRole(custom);
+    expect(service.getHistory().length).toBe(2);
+    service.setRole({...custom, customPrompt: 'Говори как штурман.'});
+    expect(service.getHistory()).toEqual([]);
+  }));
+
+  it('uses standard replies offline for custom roles and stays in character for presets', () => {
+    online.and.returnValue(false);
+    service.setRole({role: 'custom', customPrompt: 'Будь капитаном.'});
+    service.processMessage('Кто ты?');
+    expect(responses[0].text).toContain('RoboPet');
+    service.setRole({role: 'alien', customPrompt: ''});
+    service.processMessage('Привет');
+    expect(responses[1].text).toContain('орбиты');
+    expect(fetchSpy).not.toHaveBeenCalled();
+  });
+
+  it('discards a pending response when switching roles', fakeAsync(() => {
+    fetchSpy.and.resolveTo({ok: true, json: async () => ({choices: [{message: {content: 'Старый ответ'}}]})});
+    service.setRole({role: 'teacher', customPrompt: ''});
+    service.processMessage('Расскажи о Луне');
+    const request = fetchSpy.calls.mostRecent().args[1];
+    expect(JSON.parse(request.body).messages[0].content).toContain('patient teacher');
+    service.setRole({role: 'alien', customPrompt: ''});
+    flushMicrotasks();
+    expect(request.signal.aborted).toBeTrue();
+    expect(service.getHistory()).toEqual([]);
+    expect(responses.length).toBe(1);
+    expect(responses[0].emotion).toBe('thinking');
+  }));
+
   it('never requests API or thinking filler when offline or unconfigured', () => {
     online.and.returnValue(false); service.processMessage('Привет расскажи мне про звезды');
     expect(responses.length).toBe(1); expect(responses[0].emotion).toBe('happy');

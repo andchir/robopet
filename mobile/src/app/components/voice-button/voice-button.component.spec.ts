@@ -1,6 +1,6 @@
 import { CommonModule } from '@angular/common';
 import { NO_ERRORS_SCHEMA, Pipe } from '@angular/core';
-import { TestBed } from '@angular/core/testing';
+import { fakeAsync, flushMicrotasks, TestBed, tick } from '@angular/core/testing';
 import { VoiceService } from '../../services/voice.service';
 import { ChatService } from '../../services/chat.service';
 import { GigaAmService } from '../../services/gigaam.service';
@@ -17,6 +17,7 @@ class TranslationStub { transform(value: string): string { return value; } }
 describe('Voice button and auto conversation', () => {
   let component: VoiceButtonComponent;
   let voice: any, chat: any, gigaam: any, vad: any;
+  let capacitor: CapacitorSpeechService;
   let speaking: BehaviorSubject<boolean>, speechEnd: Subject<void>, ttsStart: Subject<void>;
   const flush = async () => { for (let i=0;i<30;i++) await Promise.resolve(); };
   beforeEach(() => {
@@ -31,10 +32,184 @@ describe('Voice button and auto conversation', () => {
     chat = {getSttMode: () => 'gigaam', getLanguage: () => 'ru', processMessage: jasmine.createSpy(), notifyInterrupted: jasmine.createSpy()};
     gigaam = {isLoading$: of(false),isTranscribing$: of(false),isBusy$: of(false),initialize:jasmine.createSpy().and.resolveTo(),transcribe:jasmine.createSpy().and.resolveTo('Привет')};
     vad = {start:jasmine.createSpy().and.resolveTo(),stop:jasmine.createSpy(),reset:jasmine.createSpy(),getStream:()=>({}),onSpeechEnd$:speechEnd};
-    const native = {isListening$:of(false),isProcessing$:of(false)};
-    component = new VoiceButtonComponent(voice,chat,gigaam,native as any,native as any,vad,{startSession:()=>{},streamFinalTranscript:async()=>{}} as any);
+    const stream = jasmine.createSpyObj<SpeechStreamService>('stream', ['startSession', 'feedCumulative', 'streamFinalTranscript']);
+    const native = new NativeSpeechService(stream);
+    capacitor = new CapacitorSpeechService(stream);
+    component = new VoiceButtonComponent(voice,chat,gigaam,native,capacitor,vad,stream);
     (component as any).permissionGranted = true;
     speaking.subscribe(value => (component as any).currentlySpeaking = value);
+  });
+
+  function startAuto(): void {
+    component.autoMode = true;
+    void component.onAutoModeChange();
+    flushMicrotasks();
+  }
+
+  describe('Android SpeechRecognizer via Capacitor', () => {
+    let plugin: any;
+    beforeEach(() => {
+      chat.getSttMode = () => 'capacitor';
+      plugin = {
+        available: jasmine.createSpy().and.resolveTo({available: true}),
+        start: jasmine.createSpy().and.returnValue(new Promise(() => {})),
+        stop: jasmine.createSpy().and.returnValue(new Promise(() => {})),
+      };
+      (capacitor as any).recognition = plugin;
+      (capacitor as any).autoRecognition = plugin;
+    });
+    afterEach(() => component.ngOnDestroy());
+
+    it('restarts on timeout or no match and retries a busy microphone once', fakeAsync(() => {
+      plugin.start.and.resolveTo({});
+      startAuto();
+      expect(vad.start).not.toHaveBeenCalled();
+      expect(plugin.start).toHaveBeenCalledOnceWith({
+        language: 'ru-RU', maxResults: 1, partialResults: false, popup: false,
+      });
+      plugin.start.and.resolveTo({matches: []});
+      tick(200);
+      plugin.start.and.rejectWith(Object.assign(new Error('RecognitionService busy'), {code: 'CAPTURE_BUSY'}));
+      tick(200);
+      expect(plugin.start).toHaveBeenCalledTimes(3);
+      expect(component.voiceError).toBe('');
+      tick(500);
+      expect(plugin.start).toHaveBeenCalledTimes(4);
+      expect(component.voiceError).toContain('RecognitionService busy');
+      expect(component.autoMode).toBeFalse();
+      expect(chat.processMessage).not.toHaveBeenCalled();
+    }));
+
+    it('waits for the final result, pauses during TTS and discards late results after stop', fakeAsync(() => {
+      let finish!: (value: {matches: string[]}) => void;
+      plugin.start.and.callFake(() => new Promise(resolve => finish = resolve));
+      chat.processMessage.and.callFake(() => speaking.next(true));
+      startAuto();
+      speechEnd.next(); tick(1000);
+      expect(plugin.stop).not.toHaveBeenCalled();
+      finish({matches: ['Привет']}); tick(1000);
+      expect(chat.processMessage).toHaveBeenCalledOnceWith('Привет');
+      expect(plugin.start).toHaveBeenCalledTimes(1);
+      speaking.next(false); flushMicrotasks();
+      expect(plugin.start).toHaveBeenCalledTimes(2);
+      const late = finish;
+      component.stopCapture(); startAuto();
+      expect(plugin.stop).toHaveBeenCalledTimes(1);
+      expect(plugin.start).toHaveBeenCalledTimes(3);
+      late({matches: ['Поздний результат']}); tick(1000);
+      expect(chat.processMessage).toHaveBeenCalledTimes(1);
+      finish({matches: ['Вторая фраза']}); flushMicrotasks();
+      expect(chat.processMessage.calls.allArgs()).toEqual([['Привет'], ['Вторая фраза']]);
+    }));
+
+    it('does not open the microphone after cancellation during the availability check', fakeAsync(() => {
+      let ready!: () => void;
+      plugin.available.and.returnValue(new Promise(resolve => ready = () => resolve({available: true})));
+      startAuto();
+      component.stopCapture(); ready(); flushMicrotasks();
+      expect(plugin.start).not.toHaveBeenCalled();
+      expect(vad.start).not.toHaveBeenCalled();
+    }));
+
+    it('does not retry unrelated recognition errors', fakeAsync(() => {
+      plugin.start.and.rejectWith(new Error('Network error'));
+      startAuto(); tick(2000);
+      expect(component.voiceError).toContain('Network error');
+      expect(component.autoMode).toBeFalse();
+      expect(plugin.start).toHaveBeenCalledTimes(1);
+    }));
+  });
+
+  describe('Google Speech on Android', () => {
+    let original: PropertyDescriptor | undefined;
+    let sessions: any[];
+    beforeEach(() => {
+      chat.getSttMode = () => 'native';
+      sessions = [];
+      original = Object.getOwnPropertyDescriptor(window, 'SpeechRecognition');
+      Object.defineProperty(window, 'SpeechRecognition', {configurable: true, value: class {
+        start() { sessions.push(this); }
+        stop = jasmine.createSpy();
+      }});
+    });
+    afterEach(() => {
+      component.ngOnDestroy();
+      if (original) Object.defineProperty(window, 'SpeechRecognition', original);
+      else Reflect.deleteProperty(window, 'SpeechRecognition');
+    });
+    function finish(session: any, transcript: string): void {
+      session.onresult({resultIndex: 0, results: [{0: {transcript}, isFinal: true}]});
+      session.onend();
+      flushMicrotasks();
+    }
+    it('uses one microphone, sends the final text once and waits for TTS to finish', fakeAsync(() => {
+      chat.processMessage.and.callFake(() => { ttsStart.next(); speaking.next(true); });
+      startAuto();
+      expect(vad.start).not.toHaveBeenCalled();
+      expect(sessions[0].continuous).toBeFalse();
+      expect(sessions[0].lang).toBe('ru-RU');
+      finish(sessions[0], 'Привет');
+      expect(chat.processMessage).toHaveBeenCalledOnceWith('Привет');
+      tick(1000);
+      expect(sessions.length).toBe(1);
+      speaking.next(false); speaking.next(false); flushMicrotasks();
+      expect(sessions.length).toBe(2);
+      component.stopCapture();
+      expect(sessions[1].stop).toHaveBeenCalledOnceWith();
+      finish(sessions[1], 'Поздний результат');
+      tick(1000);
+      expect(chat.processMessage).toHaveBeenCalledTimes(1);
+      expect(sessions.length).toBe(2);
+    }));
+    it('restarts on silence only after onend, and cancels pending restarts', fakeAsync(() => {
+      startAuto();
+      sessions[0].onerror({error: 'no-speech'});
+      tick(1000);
+      expect(sessions.length).toBe(1);
+      sessions[0].onend(); tick(200);
+      expect(sessions.length).toBe(2);
+      sessions[1].onend(); flushMicrotasks();
+      component.stopCapture(); tick(1000);
+      expect(sessions.length).toBe(2);
+      expect(chat.processMessage).not.toHaveBeenCalled();
+    }));
+    it('retries a busy microphone once and releases Auto on persistent failure', fakeAsync(() => {
+      startAuto();
+      sessions[0].onerror({error: 'audio-capture'});
+      tick(600);
+      expect(sessions.length).toBe(1);
+      sessions[0].onend(); flushMicrotasks();
+      expect(sessions.length).toBe(2);
+      expect(component.voiceError).toBe('');
+      sessions[1].onerror({error: 'audio-capture'});
+      sessions[1].onend(); tick(1500);
+      expect(component.autoMode).toBeFalse();
+      expect(component.voiceError).toContain('audio-capture');
+      expect(sessions.length).toBe(2);
+    }));
+    it('recovers after a transient capture error and ignores speech interrupted by TTS', fakeAsync(() => {
+      startAuto();
+      sessions[0].onerror({error: 'audio-capture'});
+      sessions[0].onend(); tick(500);
+      finish(sessions[1], 'Привет');
+      tick(200);
+      expect(component.voiceError).toBe('');
+      expect(sessions.length).toBe(3);
+      speaking.next(true);
+      expect(sessions[2].stop).toHaveBeenCalledOnceWith();
+      speaking.next(false);
+      finish(sessions[2], 'Голос робота');
+      expect(sessions.length).toBe(4);
+      expect(chat.processMessage).toHaveBeenCalledOnceWith('Привет');
+    }));
+    it('retains continuous recognition for push-to-talk', fakeAsync(() => {
+      void component.onPress(); flushMicrotasks();
+      expect(sessions[0].continuous).toBeTrue();
+      void component.onRelease(); flushMicrotasks();
+      expect(sessions[0].stop).toHaveBeenCalledOnceWith();
+      finish(sessions[0], 'Вопрос');
+      expect(chat.processMessage).toHaveBeenCalledOnceWith('Вопрос');
+    }));
   });
   it('release while the microphone opens discards the take without answering', async () => {
     let finish!: () => void;
@@ -147,7 +322,7 @@ describe('Voice button and auto conversation', () => {
         {provide: VoiceService, useValue: voice}, {provide: ChatService, useValue: chat},
         {provide: GigaAmService, useValue: gigaam}, {provide: VadService, useValue: vad},
         {provide: NativeSpeechService, useValue: recognition},
-        {provide: CapacitorSpeechService, useValue: recognition},
+        {provide: CapacitorSpeechService, useValue: capacitor},
         {provide: SpeechStreamService, useValue: {startSession() {}, async streamFinalTranscript() {}}},
       ],
     }).compileComponents();

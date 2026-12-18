@@ -97,6 +97,19 @@ Real browser inference check (official files downloaded outside the repository):
 Build the frontend first. The check verifies model checksums and synthesizes RU/M1
 and EN/F1 with networking disabled. Android hardware still needs device validation.
 
+### Robot roles
+
+Choose **Settings → Robot role** and press **Save**. Standard, Funny friend,
+Psychologist, Family psychologist, Motivator, Teacher and Alien have their own
+local replies in English and Russian. Changing the active role or its instructions
+starts a new conversation.
+
+For **Custom role**, describe how the robot should speak and behave. The app
+remembers the description on the device even when you switch to a preset.
+While Custom role is active, every online message, including greetings, goes to
+the configured AI provider with the description. If the API is unavailable,
+the app uses standard local replies.
+
 ### Local answers and API availability
 
 Without a network connection or complete API settings, chat uses lightweight local
