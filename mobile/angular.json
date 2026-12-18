@@ -37,6 +37,11 @@
                 "glob": "{ort.wasm.min.mjs,ort-wasm-simd-threaded.mjs,ort-wasm-simd-threaded.wasm}",
                 "input": "node_modules/onnxruntime-web/dist",
                 "output": "assets/gigaam/ort"
+              },
+              {
+                "glob": "sherpa-onnx-*",
+                "input": ".cache/piper/runtime",
+                "output": "assets/piper/runtime"
               }
             ],
             "styles": [

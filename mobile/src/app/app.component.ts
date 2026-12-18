@@ -1,3 +1,4 @@
+import { PiperService } from './services/piper.service';
 import { SupertonicService } from './services/supertonic.service';
 import { normalizeSttMode } from './services/chat.service';
 import { GigaAmService } from './services/gigaam.service';
@@ -12,7 +13,10 @@ import { TranslocoService } from '@jsverse/transloco';
   standalone: false,
 })
 export class AppComponent implements OnInit {
-  constructor(private transloco: TranslocoService, public gigaam: GigaAmService, public supertonic: SupertonicService) {}
+  constructor(private transloco: TranslocoService, public gigaam: GigaAmService, private supertonic: SupertonicService,
+              private piper: PiperService) {}
+
+  get offlineTts() { return this.piper.dialogOpen ? this.piper : this.supertonic; }
 
   async ngOnInit(): Promise<void> {
     const { value: deviceId } = await Preferences.get({ key: 'deviceId' });

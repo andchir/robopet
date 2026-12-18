@@ -1,3 +1,5 @@
+import { PiperService } from './piper.service';
+import { savedPiperVoice } from './piper-voices';
 import { SupertonicService } from './supertonic.service';
 import { Preferences } from '@capacitor/preferences';
 import { Capacitor } from '@capacitor/core';
@@ -21,7 +23,7 @@ export class VoiceService {
   private audioContext?: AudioContext;
   private source?: AudioBufferSourceNode;
   private finishPlayback?: () => void;
-  constructor(private supertonic: SupertonicService) {}
+  constructor(private supertonic: SupertonicService, private piper: PiperService) {}
   private stopPlayback(): void {
     this.playing$.next(false);
     this.source?.stop(); this.source = undefined;
@@ -77,6 +79,7 @@ export class VoiceService {
     const generation = ++this.speakGeneration;
     this.stopPlayback();
     this.supertonic.cancelSynthesis();
+    this.piper.cancelSynthesis();
     this.ttsStart$.next();
     this.speaking$.next(true);
     this.preparing$.next(true);
@@ -85,14 +88,18 @@ export class VoiceService {
       // audio context as successful playback.
       this.audioContext ??= new AudioContext();
       const resumed = this.audioContext.resume().then(() => true, () => false);
-      await TextToSpeech.stop();
+      // Android may have no system TTS engine. Offline voices still work.
+      try { await TextToSpeech.stop(); } catch { /* No system playback to stop. */ }
       const engine = engineOverride ?? (await Preferences.get({key: 'ttsEngine'})).value ?? 'supertonic';
-      const voice = voiceOverride ?? (await Preferences.get({key: 'ttsVoice'})).value ?? 'M1';
+      const voice = voiceOverride ?? (engine === 'piper'
+        ? await savedPiperVoice(lang)
+        : (await Preferences.get({key: 'ttsVoice'})).value ?? 'M1');
       if (generation !== this.speakGeneration) return;
       if (engine === 'system') {
         await this.speakSystem(text, lang, generation);
       } else {
-        const result = await this.supertonic.synthesize(text, lang, voice);
+        const offline = engine === 'piper' ? this.piper : this.supertonic;
+        const result = await offline.synthesize(text, lang, voice);
         if (!result || generation !== this.speakGeneration) return;
         const ready = await resumed;
         if (generation !== this.speakGeneration) return;
@@ -149,6 +156,7 @@ export class VoiceService {
   async stopSpeaking(): Promise<void> {
     ++this.speakGeneration;
     this.stopPlayback(); this.supertonic.cancelSynthesis();
+    this.piper.cancelSynthesis();
     this.speaking$.next(false);
     this.preparing$.next(false);
     try {await TextToSpeech.stop();} catch { /* Already stopped. */ }

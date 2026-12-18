@@ -25,6 +25,7 @@
         [label]="'settings.language' | transloco"
         labelPlacement="stacked"
         [(ngModel)]="ttsLang"
+        [disabled]="previewing"
         (ngModelChange)="onSpeechLanguageChange()">
         <ion-select-option value="en-US">English</ion-select-option>
         <ion-select-option value="ru-RU">Русский</ion-select-option>
@@ -64,7 +65,14 @@
     <ion-item>
       <ion-select [label]="'supertonic.engine' | transloco" labelPlacement="stacked" [(ngModel)]="ttsEngine" [disabled]="previewing">
         <ion-select-option value="supertonic">Supertonic 3</ion-select-option>
+        <ion-select-option value="piper">Piper</ion-select-option>
         <ion-select-option value="system">{{ 'supertonic.system' | transloco }}</ion-select-option>
+      </ion-select>
+    </ion-item>
+    <ion-item *ngIf="ttsEngine === 'piper'">
+      <ion-select [label]="'supertonic.voice' | transloco" labelPlacement="stacked"
+                  [(ngModel)]="piperSelected[piperLang]" [disabled]="previewing">
+        <ion-select-option *ngFor="let voice of piperVoices[piperLang]" [value]="voice.id">{{ voice.name }}</ion-select-option>
       </ion-select>
     </ion-item>
     <ion-item *ngIf="ttsEngine === 'supertonic'">
@@ -84,6 +92,11 @@
     <ion-button expand="block" *ngIf="ttsEngine === 'supertonic'" fill="outline" (click)="supertonic.openModels()">
       <ion-icon name="download-outline" slot="start"></ion-icon>
       {{ 'supertonic.manage' | transloco }}
+    </ion-button>
+    <ion-button expand="block" *ngIf="ttsEngine === 'piper'" fill="outline" [disabled]="previewing"
+                (click)="piper.openModels(selectedPiperVoice)">
+      <ion-icon name="download-outline" slot="start"></ion-icon>
+      {{ 'piper.manage' | transloco }}
     </ion-button>
   </div>
 

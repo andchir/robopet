@@ -72,11 +72,11 @@ export class GigaAmService {
   }
 
   async download(): Promise<void> {
-    if (this.downloading) return;
+    if (this.downloading || this.installed[this.selectedLanguage]) return;
     this.downloading = true; this.progress = 0; this.error = '';
     const key = this.selectedLanguage;
     try {
-      await navigator.storage?.persist?.();
+      void navigator.storage?.persist?.().catch(() => false);
       await this.request('download', key);
       this.installed[key] = true;
     } catch (error) { this.error = String(error); }

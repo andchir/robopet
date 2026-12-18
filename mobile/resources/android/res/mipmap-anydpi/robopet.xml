@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Android 7 uses a single round icon without an adaptive mask. -->
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <item>
+        <shape android:shape="oval">
+            <size android:width="48dp" android:height="48dp" />
+            <gradient android:angle="270" android:startColor="#3BDBBB" android:endColor="#1652D6" />
+        </shape>
+    </item>
+    <item android:width="39dp" android:height="36dp" android:gravity="center" android:bottom="2dp"
+        android:drawable="@drawable/robopet_head" />
+</layer-list>

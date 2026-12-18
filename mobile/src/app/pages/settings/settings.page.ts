@@ -1,3 +1,5 @@
+import { PiperService } from '../../services/piper.service';
+import { PIPER_VOICES, piperLanguage, piperVoice, savedPiperVoice } from '../../services/piper-voices';
 import { DEFAULT_LLM_MODEL, loadLlmModel } from '../../services/llm-defaults';
 import { SupertonicService } from '../../services/supertonic.service';
 import { VoiceService } from '../../services/voice.service';
@@ -28,6 +30,11 @@ export class SettingsPage implements OnInit {
   ttsEngine = 'supertonic';
   ttsVoice = 'M1';
   voices = ['M1','M2','M3','M4','M5','F1','F2','F3','F4','F5'];
+  readonly piperVoices = PIPER_VOICES;
+  readonly piperSelected = {ru: piperVoice('ru').id, en: piperVoice('en').id};
+  get piperLang() { return piperLanguage(this.ttsLang); }
+  get selectedPiperVoice() { return piperVoice(this.ttsLang, this.piperSelected[this.piperLang]); }
+
   previewing = false;
   readonly preparingVoice$ = this.voice.isPreparing$;
   robotName = 'RoboPet';
@@ -39,6 +46,7 @@ export class SettingsPage implements OnInit {
   deviceId = '';
 
   constructor(public gigaam: GigaAmService, public supertonic: SupertonicService, private voice: VoiceService,
+    public piper: PiperService,
     private chatService: ChatService,
     private toastController: ToastController,
     private transloco: TranslocoService,
@@ -46,7 +54,10 @@ export class SettingsPage implements OnInit {
   ) {}
 
   async ngOnInit(): Promise<void> {
-    this.ttsEngine = (await Preferences.get({key: 'ttsEngine'})).value === 'system' ? 'system' : 'supertonic';
+    const engine = (await Preferences.get({key: 'ttsEngine'})).value;
+    this.ttsEngine = engine === 'system' || engine === 'piper' ? engine : 'supertonic';
+    this.piperSelected.ru = await savedPiperVoice('ru');
+    this.piperSelected.en = await savedPiperVoice('en');
     const savedVoice = (await Preferences.get({key: 'ttsVoice'})).value;
     if (savedVoice && this.voices.includes(savedVoice)) this.ttsVoice = savedVoice;
     const camera = await Preferences.get({ key: 'cameraPosition' });
@@ -78,7 +89,8 @@ export class SettingsPage implements OnInit {
     const name = this.robotName.trim() || 'RoboPet';
     try {await this.voice.speak(this.ttsLang.startsWith('ru')
       ? `Привет! Я ${name}. Вот так будет звучать мой голос.`
-      : `Hello! I am ${name}. This is how my voice will sound.`, this.ttsLang, this.ttsEngine, this.ttsVoice);
+      : `Hello! I am ${name}. This is how my voice will sound.`, this.ttsLang, this.ttsEngine,
+      this.ttsEngine === 'piper' ? this.selectedPiperVoice.id : this.ttsVoice);
     } finally {this.previewing = false;}
   }
   ionViewWillLeave(): void {if (this.previewing) void this.voice.stopSpeaking();}
@@ -87,6 +99,9 @@ export class SettingsPage implements OnInit {
     await this.voice.stopSpeaking();
     await Preferences.set({key: 'ttsEngine', value: this.ttsEngine});
     await Preferences.set({key: 'ttsVoice', value: this.ttsVoice});
+    for (const lang of ['ru', 'en'] as const) {
+      await Preferences.set({key: 'piperVoice.' + lang, value: this.piperSelected[lang]});
+    }
     await Preferences.set({ key: 'cameraPosition', value: this.cameraPosition });
     await Preferences.set({ key: 'ttsLang', value: this.ttsLang });
     await Preferences.set({ key: 'robotName', value: this.robotName });
@@ -121,6 +136,7 @@ export class SettingsPage implements OnInit {
     });
     await toast.present();
     await this.onSpeechLanguageChange();
+    if (this.ttsEngine === 'piper') await this.piper.openModels(this.selectedPiperVoice, true);
   }
 
   async showQrCode(): Promise<void> {

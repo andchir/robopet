@@ -84,6 +84,10 @@
     "language-ru": "Language: Russian",
     "language-en": "Language: English"
   },
+  "piper": {
+    "manage": "Download / check Piper voice",
+    "description": "Download the selected voice once (about 63 MB). Close this window and tap Listen when ready. The voice will work offline."
+  },
   "supertonic": {
     "engine": "AI voice",
     "system": "System voice",

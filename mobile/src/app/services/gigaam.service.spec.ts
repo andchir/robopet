@@ -30,6 +30,14 @@ describe('GigaAM language-driven model selection', () => {
     await service.checkLanguage('en-GB');
     expect(service.dialogOpen).toBeFalse();
   });
+  it('does not re-download an installed model after switching languages', async () => {
+    request.and.resolveTo(true);
+    await service.openModels('ru-RU');
+    await service.openModels('en-US');
+    await service.openModels('ru-RU');
+    await service.download();
+    expect(request.calls.allArgs()).toEqual([['status', 'ru'], ['status', 'en'], ['status', 'ru']]);
+  });
   it('ignores stale results when languages change quickly', async () => {
     let finish!: (value: boolean) => void;
     request.and.callFake((_type: string, key: string) => key === 'ru'

@@ -68,6 +68,7 @@ The app supports three voice recognition modes, selectable in **Settings → Voi
 | Java JDK | 21 | Capacitor 8 compiles Java 21 sources. Set `JAVA_HOME` to the JDK directory. |
 | Android SDK | Platform 36 and Build Tools 35.0.0 | Install via Android Studio's SDK Manager. |
 | Git | any | |
+| tar | with bzip2 support | Extracts the sherpa-onnx runtime on first build. |
 
 > **Android SDK environment variables** — add these to your shell profile:
 > ```bash
@@ -113,6 +114,19 @@ ls www/
 ```
 
 ---
+
+### Piper runtime
+
+`npm start` and `npm run build` run `npm run prepare:piper` automatically.
+The first run downloads an approximately 85 MB archive from the
+[official sherpa-onnx release](https://github.com/k2-fsa/sherpa-onnx/releases/tag/v1.12.29)
+and checks its SHA-256. The script removes the example voice from the Emscripten
+package and retains the single-threaded WASM runtime and English/Russian eSpeak
+resources. The APK includes these files under `assets/public/assets/piper/`.
+For offline builds keep `mobile/.cache/piper/` or put the verified
+`sherpa-onnx-wasm-simd-1.12.29-vits-piper-en_US-libritts_r-medium.tar.bz2`
+archive there first. Run `npm run prepare:piper` manually before using Angular CLI
+directly on a new checkout.
 
 ## Step 3 — Add the Android Capacitor platform
 
@@ -332,7 +346,7 @@ Run `cd mobile && npm ci && npm start`, then open `http://localhost:4200` in a c
 
 Russian uses the same GigaAM v3 E2E CTC int8 model and log-mel/CTC processing as [giga-pisar-android](https://github.com/moznoazachem/giga-pisar-android). English uses [GigaAM Multilingual CTC int8](https://huggingface.co/i2z1/gigaam-multilingual-ctc-onnx-int8), which also recognizes Russian but has moderate English accuracy. Both run in a Web Worker using locally bundled ONNX Runtime WASM (one thread, no COOP/COEP requirement). Audio is resampled to 16 kHz mono; long recordings are split near silence into chunks under 25 seconds. No audio is sent to an STT server. The old backend audio-upload endpoint has been removed; backend conversations accept `chat_message` text.
 
-Each model is about 225 MB. Downloads are checked by size/SHA-256 and vocabulary shape before an atomic IndexedDB save. Incomplete downloads are not installed. The app requests persistent storage; clearing site/app data removes models. Desktop localhost ports and Android each have separate storage and need their own download. An offline desktop session still needs the local dev server running; Android bundles the app and runtime in the APK. TTS voices must be installed on the device for offline replies; a configured remote LLM still requires internet.
+Each model is about 225 MB. Downloads are checked by size/SHA-256 and vocabulary shape before an atomic IndexedDB save. Incomplete downloads are not installed. The app requests persistent storage; clearing site/app data removes models. Desktop localhost ports and Android each have separate storage and need their own download. An offline desktop session still needs the local dev server running; Android bundles the app and runtime in the APK. For offline replies, download the selected Piper voice or the shared Supertonic bundle, or install an offline system voice. A configured remote LLM still requires internet.
 
 Hold the microphone button and release to recognize. On the first permission request, grant access and press again. With Auto enabled, speech lasting at least 280 ms followed by 800 ms of silence finishes the utterance and generates a reply. Recording is discarded during robot speech and resumes after TTS. Disabling Auto discards pending recognition. This is energy-based pause detection, not speaker identification; background noise can affect it.
 
@@ -340,10 +354,32 @@ Hold the microphone button and release to recognize. On the first permission req
 
 Android permissions are added automatically by the `capacitor:sync:after` hook, including microphone permission. The generated `mobile/android/` project stays outside Git; the hook is kept in the repository so a clean checkout can recreate it.
 
+### Verifying installed models on Android
+
+Use the same application ID, signing key and Capacitor origin (`https://localhost`)
+for updates. Install with `adb install -r` or Android Studio without uninstalling.
+Changing the dev server URL or clearing app data creates an empty model store.
+WebView may also reclaim storage under disk pressure if it denies the persistent
+storage request.
+
+1. Download GigaAM for each language, one Piper voice per language and the shared
+   Supertonic bundle. Wait for the ready message after each download.
+2. Disable networking and force-stop RoboPet, then reopen it. Switch languages
+   and engines in Settings. Each installed model should show as ready in its
+   download dialog. Preview the two downloaded Piper voices.
+3. Build again and install with `adb install -r`. Repeat step 2. A new voice or
+   a different pinned model version needs a separate download.
+
+For a real browser check, place the ONNX and `tokens.txt` files from the pinned
+`csukuangfj/vits-piper-en_US-amy-medium` and `csukuangfj/vits-piper-ru_RU-denis-medium`
+Hugging Face repositories in one fixture directory. Name them `en_US-amy.onnx`,
+`en_US-amy.txt`, `ru_RU-denis.onnx` and `ru_RU-denis.txt`.
+
 Optional browser checks (with Playwright available):
 
 ```bash
 # After npm run build; set PLAYWRIGHT_MODULE / CHROME_PATH if installed elsewhere.
+PIPER_FIXTURE_DIR=/path/to/fixtures node scripts/piper.browser.cjs
 node scripts/browser-stt.cjs
 # For real model inference, provide ru.onnx, ru-vocab.txt, ru.f32 and/or
 # en.onnx, en-vocab.txt, en.f32 in a local fixture folder. PCM is 16 kHz mono float32.

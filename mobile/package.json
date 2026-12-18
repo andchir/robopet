@@ -12,8 +12,9 @@
     "test": "ng test",
     "lint": "ng lint",
     "prepare:stt": "node scripts/prepare-stt.mjs",
-    "prestart": "npm run prepare:stt",
-    "prebuild": "npm run prepare:stt",
+    "prepare:piper": "node scripts/prepare-piper.mjs",
+    "prestart": "npm run prepare:stt && npm run prepare:piper",
+    "prebuild": "npm run prepare:stt && npm run prepare:piper",
     "test:stt": "node --test scripts/gigaam.test.mjs",
     "capacitor:sync:after": "node scripts/android-permissions.mjs"
   },

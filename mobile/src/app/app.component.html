@@ -26,26 +26,27 @@
       </ion-footer>
     </ng-template>
   </ion-modal>
-  <ion-modal class="model-dialog" [isOpen]="supertonic.dialogOpen && !gigaam.dialogOpen" [backdropDismiss]="!supertonic.downloading" [canDismiss]="!supertonic.downloading" (didDismiss)="supertonic.dialogOpen = false">
+  <ion-modal class="model-dialog" [isOpen]="offlineTts.dialogOpen && !gigaam.dialogOpen" [backdropDismiss]="!offlineTts.downloading" [canDismiss]="!offlineTts.downloading" (didDismiss)="offlineTts.dialogOpen = false">
     <ng-template>
-      <ion-header><ion-toolbar><ion-title>Supertonic 3</ion-title></ion-toolbar></ion-header>
+      <ion-header><ion-toolbar><ion-title>{{ offlineTts.title }}</ion-title></ion-toolbar></ion-header>
       <ion-content class="ion-padding model-content">
-        <p>{{ 'supertonic.description' | transloco }}</p>
-        <div class="model-ready" *ngIf="supertonic.installed" role="status">
+        <p *ngIf="offlineTts.model"><strong>{{ offlineTts.model.name }}</strong></p>
+        <p>{{ offlineTts.description | transloco }}</p>
+        <div class="model-ready" *ngIf="offlineTts.installed" role="status">
           <ion-icon name="checkmark-circle" aria-hidden="true"></ion-icon>
           <span>{{ 'gigaam.ready' | transloco }}</span>
         </div>
-        <div class="model-progress" *ngIf="supertonic.downloading" aria-live="polite">
-          <ion-progress-bar [value]="supertonic.progress"></ion-progress-bar>
-          <p>{{ supertonic.progress * 100 | number:'1.0-0' }}%</p>
+        <div class="model-progress" *ngIf="offlineTts.downloading" aria-live="polite">
+          <ion-progress-bar [value]="offlineTts.progress"></ion-progress-bar>
+          <p>{{ offlineTts.progress * 100 | number:'1.0-0' }}%</p>
         </div>
-        <p *ngIf="supertonic.error" role="alert">{{ supertonic.error | transloco }}</p>
+        <p *ngIf="offlineTts.error" role="alert">{{ offlineTts.error | transloco }}</p>
       </ion-content>
       <ion-footer class="ion-no-border">
         <div class="model-actions">
-          <ion-button expand="block" *ngIf="!supertonic.downloading" [disabled]="supertonic.installed" (click)="supertonic.download()">{{ 'gigaam.download' | transloco }}</ion-button>
-          <ion-button expand="block" fill="outline" *ngIf="supertonic.downloading" (click)="supertonic.cancelDownload()">{{ 'gigaam.cancel' | transloco }}</ion-button>
-          <ion-button expand="block" fill="outline" [disabled]="supertonic.downloading" (click)="supertonic.dialogOpen = false">{{ 'gigaam.close' | transloco }}</ion-button>
+          <ion-button expand="block" *ngIf="!offlineTts.downloading" [disabled]="offlineTts.installed" (click)="offlineTts.download()">{{ 'gigaam.download' | transloco }}</ion-button>
+          <ion-button expand="block" fill="outline" *ngIf="offlineTts.downloading" (click)="offlineTts.cancelDownload()">{{ 'gigaam.cancel' | transloco }}</ion-button>
+          <ion-button expand="block" fill="outline" [disabled]="offlineTts.downloading" (click)="offlineTts.dialogOpen = false">{{ 'gigaam.close' | transloco }}</ion-button>
         </div>
       </ion-footer>
     </ng-template>

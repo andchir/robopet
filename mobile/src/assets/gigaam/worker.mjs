@@ -5,8 +5,9 @@ ort.env.wasm.wasmPaths = new URL('./ort/', import.meta.url).href;
 ort.env.wasm.numThreads = 1; // Works without cross-origin isolation in Android WebView.
 let session, activeKey, tokens, downloadController;
 async function download(key, id) {
-  const model = MODELS[key];
   downloadController = new AbortController();
+  if (await hasModel(key)) return;
+  const model = MODELS[key];
   const url = file => `https://huggingface.co/${model.repo}/resolve/${model.revision}/${file}`;
   const response = await fetch(url(model.file), {signal: downloadController.signal});
   if (!response.ok || !response.body) throw Error(`Download failed: HTTP ${response.status}`);

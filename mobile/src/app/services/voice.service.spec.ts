@@ -1,3 +1,4 @@
+import { PiperService } from './piper.service';
 import { VoiceService } from './voice.service';
 import { SupertonicService } from './supertonic.service';
 import { TextToSpeech } from '@capacitor-community/text-to-speech';
@@ -11,6 +12,7 @@ function deferred<T>() {
 
 describe('VoiceService offline speech lifecycle', () => {
   let service: VoiceService;
+  let piper: jasmine.SpyObj<PiperService>;
   let supertonic: jasmine.SpyObj<SupertonicService>;
   let source: any;
   let context: any;
@@ -27,7 +29,8 @@ describe('VoiceService offline speech lifecycle', () => {
     await TextToSpeech.stop();
     await Preferences.set({key: 'ttsEngine', value: 'supertonic'});
     await Preferences.set({key: 'ttsVoice', value: 'F3'});
-    service = new VoiceService(supertonic);
+    piper = jasmine.createSpyObj('PiperService', ['synthesize', 'cancelSynthesis']);
+    service = new VoiceService(supertonic, piper);
     service.isSpeaking$.subscribe(value => speaking = value);
     service.isPreparing$.subscribe(value => preparing = value);
     service.isPlaying$.subscribe(value => playing = value);
@@ -35,6 +38,34 @@ describe('VoiceService offline speech lifecycle', () => {
   afterEach(async () => {
     await Preferences.remove({key: 'ttsEngine'});
     await Preferences.remove({key: 'ttsVoice'});
+    await Preferences.remove({key: 'piperVoice.ru'});
+    await Preferences.remove({key: 'piperVoice.en'});
+  });
+  it('uses the saved Piper voice per language and ignores incompatible preferences', async () => {
+    await Preferences.set({key: 'ttsEngine', value: 'piper'});
+    await Preferences.set({key: 'piperVoice.ru', value: 'ru_RU-denis'});
+    await Preferences.set({key: 'piperVoice.en', value: 'ru_RU-denis'});
+    piper.synthesize.and.resolveTo(null);
+    await service.speak('Привет', 'ru-RU');
+    await service.speak('Hello', 'en-US');
+    await service.speak('Hello', 'en-US', 'piper', 'en_US-ryan');
+    expect(piper.synthesize.calls.allArgs()).toEqual([
+      ['Привет', 'ru-RU', 'ru_RU-denis'], ['Hello', 'en-US', 'en_US-amy'], ['Hello', 'en-US', 'en_US-ryan'],
+    ]);
+    expect(supertonic.synthesize).not.toHaveBeenCalled();
+    expect(playing).toBeFalse();
+    expect(speaking).toBeFalse();
+  });
+  it('plays Piper output and stops the source when requested', async () => {
+    piper.synthesize.and.resolveTo({audio: new Float32Array(20), sampleRate: 22050});
+    const done = service.speak('Привет', 'ru-RU', 'piper', 'ru_RU-irina');
+    await new Promise(resolve => setTimeout(resolve));
+    expect(playing).toBeTrue();
+    await service.stopSpeaking();
+    await done;
+    expect(source.stop).toHaveBeenCalled();
+    expect(playing).toBeFalse();
+    expect(speaking).toBeFalse();
   });
   it('keeps automatic microphone capture suppressed until synthesis AND playback finish', async () => {
     const synthesis = deferred<{audio: Float32Array; sampleRate: number}>();

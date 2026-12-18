@@ -9,7 +9,7 @@ A mobile robot-pet companion app. The phone displays an animated robot face that
 
 ## Prerequisites
 
-- Node.js 20+, npm 10+
+- Node.js 22 LTS, npm 10+, tar with bzip2 support
 - Python 3.11+
 - An OpenAI-compatible API key (optional; configure it in the app for online AI responses)
 
@@ -35,11 +35,11 @@ The server starts at `http://0.0.0.0:8000`.
 
 ```bash
 cd mobile
-npm install
-ionic serve
+npm ci
+npm start
 ```
 
-Opens at `http://localhost:8100`. For online AI responses, open **Settings → AI assistant**
+Opens at `http://localhost:4200`. For online AI responses, open **Settings → AI assistant**
 and enter the API base URL, API key, and model. These settings are saved on the device
 and used directly by the frontend. Backend `.env` settings do not configure API access;
 the optional backend provides local keyword-based replies and needs no API key.
@@ -47,7 +47,7 @@ the optional backend provides local keyword-based replies and needs no API key.
 To run on a physical device:
 
 ```bash
-ionic build
+npm run build
 npx cap sync
 npx cap open android   # or: npx cap open ios
 ```
@@ -56,7 +56,25 @@ Then build and run from Android Studio / Xcode.
 
 Voice recognition defaults to GigaAM (Russian v3 / English Multilingual). Download each model once using **Settings → Offline speech models**; progress is shown in a dialog. Afterwards recognition runs locally without internet. Hold/release the microphone button, or enable **Auto** to reply after a speech pause. See [BUILD.md](BUILD.md) for setup and offline limits.
 
-### Offline AI speech: Supertonic 3
+### Offline AI speech with Piper
+
+Choose **Settings → Language**, select **Piper** under **AI voice**,
+then choose a voice. Russian offers Ирина, Руслан, Денис and Дмитрий.
+English offers Amy, Ryan, Lessac and Joe. Use **Download / check Piper voice**
+or **Listen** to open the download dialog for a missing voice. Press
+**Download model** (about 63 MB), close the dialog and tap **Listen**.
+**Save** applies the engine to robot replies and remembers the voice for each
+language separately. Switching languages or engines keeps installed voices.
+
+The app verifies the selected ONNX model and its matching tokens before storing
+them together in IndexedDB. Synthesis runs in a local worker using the CPU.
+The [sherpa-onnx runtime](https://github.com/k2-fsa/sherpa-onnx/releases/tag/v1.12.29)
+and eSpeak NG pronunciation data ship with the app. Model revisions and hashes
+are pinned in `mobile/src/app/services/piper-voices.ts`. Check individual
+[voice model cards](https://huggingface.co/rhasspy/piper-voices/tree/main)
+and runtime licenses before redistribution.
+
+### Offline AI speech with Supertonic 3
 
 Supertonic 3 is the default TTS engine. Settings retain **System voice** as an
 alternative and provide ten Supertonic presets (M1–M5, F1–F5), plus Listen/Stop.
