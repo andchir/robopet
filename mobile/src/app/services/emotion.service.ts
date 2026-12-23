@@ -4,12 +4,12 @@ import { Emotion, EmotionParams } from '../models/types';
 
 const EMOTION_PRESETS: Record<Emotion, EmotionParams> = {
   neutral:   { eyeWidth: 40, eyeHeight: 40, pupilSize: 12, mouthCurve: 0,   mouthOpen: 0,  browAngle: 0,   bgColor: '#1a1a2e' },
-  happy:     { eyeWidth: 44, eyeHeight: 36, pupilSize: 14, mouthCurve: 20,  mouthOpen: 8,  browAngle: -5,  bgColor: '#1a2e1a' },
+  happy:     { eyeWidth: 44, eyeHeight: 36, pupilSize: 14, mouthCurve: 20,  mouthOpen: 0,  browAngle: -5,  bgColor: '#1a2e1a' },
   sad:       { eyeWidth: 36, eyeHeight: 44, pupilSize: 10, mouthCurve: -15, mouthOpen: 0,  browAngle: 15,  bgColor: '#1a1a3e' },
-  surprised: { eyeWidth: 50, eyeHeight: 50, pupilSize: 8,  mouthCurve: 0,   mouthOpen: 20, browAngle: -15, bgColor: '#2e1a2e' },
-  angry:     { eyeWidth: 44, eyeHeight: 30, pupilSize: 10, mouthCurve: -10, mouthOpen: 5,  browAngle: 20,  bgColor: '#2e1a1a' },
+  surprised: { eyeWidth: 50, eyeHeight: 50, pupilSize: 8,  mouthCurve: 0,   mouthOpen: 20, browAngle: 3,   bgColor: '#2e1a2e' },
+  angry:     { eyeWidth: 44, eyeHeight: 30, pupilSize: 10, mouthCurve: -18, mouthOpen: 0,  browAngle: -24, bgColor: '#2e1a1a' },
   thinking:  { eyeWidth: 38, eyeHeight: 42, pupilSize: 11, mouthCurve: -3,  mouthOpen: 0,  browAngle: 10,  bgColor: '#1a1a2e' },
-  excited:   { eyeWidth: 48, eyeHeight: 44, pupilSize: 16, mouthCurve: 25,  mouthOpen: 12, browAngle: -10, bgColor: '#2e2e1a' },
+  excited:   { eyeWidth: 48, eyeHeight: 44, pupilSize: 16, mouthCurve: 16,  mouthOpen: 16, browAngle: -7,  bgColor: '#2e2e1a' },
 };
 
 @Injectable({ providedIn: 'root' })

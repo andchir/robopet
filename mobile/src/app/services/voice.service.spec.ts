@@ -49,7 +49,7 @@ describe('VoiceService offline speech lifecycle', () => {
     const states: boolean[] = [];
     service.isSpeaking$.subscribe(value => states.push(value));
     source.start.and.callFake(() => queueMicrotask(() => source.onended()));
-    await service.speakBilingual('Повтори: «Good morning!» Молодец!', 'ru-RU');
+    await service.speakBilingual('**Повтори:** «*Good morning!*» **Молодец!**', 'ru-RU');
     expect(piper.synthesize.calls.allArgs()).toEqual([
       ['Повтори:', 'ru-RU', 'ru_RU-denis'],
       ['«Good morning!»', 'en-US', 'en_US-ryan'],
@@ -91,12 +91,22 @@ describe('VoiceService offline speech lifecycle', () => {
   });
   it('switches system languages for lessons and keeps ordinary replies in the selected language', async () => {
     await Preferences.set({key: 'ttsEngine', value: 'system'});
-    await service.speakBilingual('Hello! Привет!', 'en-US');
-    await service.speak('Hello! Привет!', 'ru-RU');
+    await service.speakBilingual('**Hello!** [Привет!](https://example.org)', 'en-US');
+    await service.speak('*Hello!* **Привет!**', 'ru-RU');
     const calls = (window.speechSynthesis.speak as jasmine.Spy).calls.allArgs();
     expect(calls.map(([u]) => [u.text, u.lang])).toEqual([
       ['Hello!', 'en-US'], ['Привет!', 'ru-RU'], ['Hello! Привет!', 'ru-RU'],
     ]);
+  });
+  it('skips formatting-only replies and sends plain text to Supertonic', async () => {
+    await service.speak('***\n---');
+    await service.speakBilingual('** \\* **', 'ru-RU');
+    expect(speaking).toBeFalse();
+    expect(supertonic.synthesize).not.toHaveBeenCalled();
+    expect(window.speechSynthesis.speak).not.toHaveBeenCalled();
+    supertonic.synthesize.and.resolveTo(null);
+    await service.speak('**Привет!** Скажи \\*да\\*.');
+    expect(supertonic.synthesize).toHaveBeenCalledOnceWith('Привет! Скажи да.', 'ru-RU', 'F3');
   });
   it('uses the saved Piper voice per language and ignores incompatible preferences', async () => {
     await Preferences.set({key: 'ttsEngine', value: 'piper'});

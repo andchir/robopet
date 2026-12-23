@@ -1,4 +1,5 @@
 import { SpeechSegment, splitBilingualSpeech } from './bilingual-speech';
+import { speechText } from './speech-text';
 import { PiperService } from './piper.service';
 import { savedPiperVoice } from './piper-voices';
 import { SupertonicService } from './supertonic.service';
@@ -84,15 +85,17 @@ export class VoiceService {
   }
 
   speak(text: string, lang = 'ru-RU', engineOverride?: string, voiceOverride?: string): Promise<void> {
-    return this.speakSegments([{text, lang}], engineOverride, voiceOverride);
+    const plain = speechText(text);
+    return this.speakSegments(plain ? [{text: plain, lang}] : [], engineOverride, voiceOverride);
   }
 
   speakBilingual(text: string, fallbackLang: string): Promise<void> {
-    return this.speakSegments(splitBilingualSpeech(text, fallbackLang));
+    return this.speakSegments(splitBilingualSpeech(speechText(text), fallbackLang));
   }
 
   // One generation covers the whole reply, including pauses between languages.
   private async speakSegments(segments: SpeechSegment[], engineOverride?: string, voiceOverride?: string): Promise<void> {
+    if (!segments.length) return this.stopSpeaking();
     const generation = ++this.speakGeneration;
     this.stopPlayback();
     this.supertonic.cancelSynthesis();
