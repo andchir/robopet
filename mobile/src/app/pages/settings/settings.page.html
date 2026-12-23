@@ -68,26 +68,26 @@
       </ion-select>
     </ion-item>
 
-    <ion-item *ngIf="roleSettings.role === 'englishTeacher'">
-      <ion-label class="ion-text-wrap">
-        <h2>{{ 'settings.stt-mode' | transloco }}</h2>
-        <p>{{ 'settings.stt-english-teacher' | transloco }}</p>
-      </ion-label>
-    </ion-item>
-    <ion-item *ngIf="roleSettings.role !== 'englishTeacher'">
+    <ion-item>
       <ion-select
         [label]="'settings.stt-mode' | transloco"
         labelPlacement="stacked"
         [(ngModel)]="sttMode"
         (ngModelChange)="onSpeechLanguageChange()">
-        <ion-select-option value="gigaam">{{ 'settings.stt-mode-gigaam' | transloco }}</ion-select-option>
-        <ion-select-option value="native">{{ 'settings.stt-mode-native' | transloco }}</ion-select-option>
         <ion-select-option value="capacitor">{{ 'settings.stt-mode-capacitor' | transloco }}</ion-select-option>
+        <ion-select-option value="native">{{ 'settings.stt-mode-native' | transloco }}</ion-select-option>
+        <ion-select-option value="gigaam">{{ 'settings.stt-mode-gigaam' | transloco }}</ion-select-option>
       </ion-select>
     </ion-item>
+    <ion-item *ngIf="sttMode !== 'gigaam'" lines="none">
+      <ion-label class="ion-text-wrap">
+        <p *ngIf="roleSettings.role === 'englishTeacher'">{{ 'settings.stt-switch' | transloco }}</p>
+        <p>{{ 'settings.stt-system-hint' | transloco }}</p>
+      </ion-label>
+    </ion-item>
   </ion-list>
-  <div class="settings-actions">
-    <ion-button expand="block" fill="outline" (click)="gigaam.openModels(recognition.language)">
+  <div class="settings-actions" *ngIf="sttMode === 'gigaam'">
+    <ion-button expand="block" fill="outline" (click)="gigaam.openModels(offlineLanguage)">
       <ion-icon name="download-outline" slot="start"></ion-icon>
       {{ 'gigaam.manage' | transloco }}
     </ion-button>

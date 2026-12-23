@@ -1,9 +1,8 @@
 import { Component, HostListener, OnDestroy, OnInit } from '@angular/core';
-import { Preferences } from '@capacitor/preferences';
 import { EMPTY, Observable, Subscription, combineLatest, map, switchMap } from 'rxjs';
 import { AutoUtterance } from '../../services/auto-utterance';
 import { VoiceService } from '../../services/voice.service';
-import { normalizeSttMode, ChatService } from '../../services/chat.service';
+import { ChatService } from '../../services/chat.service';
 import { GigaAmService } from '../../services/gigaam.service';
 import { NativeSpeechError, NativeSpeechService } from '../../services/native-speech.service';
 import { CapacitorSpeechService } from '../../services/capacitor-speech.service';
@@ -33,6 +32,32 @@ export class VoiceButtonComponent implements OnInit, OnDestroy {
 
   /** Whether auto (VAD-triggered) mode is active. */
   autoMode = false;
+  private lessonLanguage?: 'ru' | 'en';
+
+  get showLessonLanguage(): boolean {
+    return this.chatService.getSttMode() !== 'gigaam' && this.chatService.getRole() === 'englishTeacher';
+  }
+
+  get inputLanguage(): 'ru' | 'en' {
+    if (this.showLessonLanguage && this.lessonLanguage) return this.lessonLanguage;
+    return this.chatService.getLanguage() === 'ru' ? 'ru' : 'en';
+  }
+
+  private get systemLocale(): string {
+    return this.inputLanguage === 'ru' ? 'ru-RU' : 'en-US';
+  }
+
+  get languageLocked(): boolean {
+    return this.starting || this.releasing || this.recording;
+  }
+
+  async selectLanguage(language: 'ru' | 'en'): Promise<void> {
+    if (!this.showLessonLanguage || this.languageLocked || language === this.inputLanguage) return;
+    this.lessonLanguage = language;
+    this.voiceError = '';
+    // Invalidate the previous listener before accepting any results in the new language.
+    if (this.autoMode) await this.onAutoModeChange();
+  }
 
   private recording = false;
   starting = false;
@@ -143,15 +168,7 @@ export class VoiceButtonComponent implements OnInit, OnDestroy {
     );
   }
 
-  async ngOnInit(): Promise<void> {
-    const { value } = await Preferences.get({ key: 'sttMode' });
-    const mode = normalizeSttMode(value) || 'gigaam';
-    this.chatService.setSttMode(mode);
-
-    if (mode === 'gigaam') {
-      this.gigaamService.preload();
-    }
-
+  ngOnInit(): void {
     this.speakingSub = this.voiceService.isSpeaking$.subscribe(s => {
       this.currentlySpeaking = s;
     });
@@ -271,7 +288,7 @@ export class VoiceButtonComponent implements OnInit, OnDestroy {
   }
 
   private async listenAutoUtterances(mode: 'native' | 'capacitor', generation: number): Promise<void> {
-    const language = this.chatService.getLanguage() === 'ru' ? 'ru-RU' : 'en-US';
+    const language = this.systemLocale;
     const active = () => this.autoMode && generation === this.generation;
     let retriedCapture = false;
     await this.stopping;
@@ -299,7 +316,7 @@ export class VoiceButtonComponent implements OnInit, OnDestroy {
           ? (error as {code?: string} | null)?.code === 'CAPTURE_BUSY'
           : error instanceof NativeSpeechError && error.code === 'audio-capture';
         if (!captureError || retriedCapture) {
-          this.voiceError = error instanceof Error ? error.message : String(error);
+          this.voiceError = this.recognitionError(error);
           this.stopCapture();
           return;
         }
@@ -497,12 +514,9 @@ export class VoiceButtonComponent implements OnInit, OnDestroy {
       throw new Error('Распознавание речи недоступно на этом устройстве');
     }
 
-    const lang = this.chatService.getLanguage();
-    const bcp47 = lang === 'ru' ? 'ru-RU' : 'en-US';
-
-    console.log('[VoiceButton] Starting native recognition, lang=', bcp47);
-    this.nativeListenPromise = this.nativeSpeechService.startListening(bcp47).catch(error => {
-      this.voiceError = String(error);
+    const generation = this.generation;
+    this.nativeListenPromise = this.nativeSpeechService.startListening(this.systemLocale).catch(error => {
+      if (generation === this.generation) this.voiceError = this.recognitionError(error);
       return '';
     });
   }
@@ -535,18 +549,27 @@ export class VoiceButtonComponent implements OnInit, OnDestroy {
 
   // ── Capacitor SpeechRecognition mode ──────────────────────────────────────
 
+  private recognitionError(error: unknown): string {
+    const code = (error as {code?: string} | null)?.code;
+    const ru = this.chatService.getLanguage() === 'ru';
+    if (code === 'NETWORK') return ru
+      ? 'Проверьте интернет или выберите другой режим распознавания.'
+      : 'Check your connection or choose a different recognizer.';
+    if (code === 'LANGUAGE_UNAVAILABLE') return ru
+      ? 'Установите язык распознавания в Android или смените режим.'
+      : 'Install the speech language in Android or change modes.';
+    return error instanceof Error ? error.message : String(error);
+  }
+
   private async onPressCapacitor(): Promise<void> {
     const available = await this.capacitorSpeechService.isAvailable();
     if (!available) {
       throw new Error('Распознавание речи недоступно на этом устройстве');
     }
 
-    const lang = this.chatService.getLanguage();
-    const bcp47 = lang === 'ru' ? 'ru-RU' : 'en-US';
-
-    console.log('[VoiceButton] Starting Capacitor recognition, lang=', bcp47);
-    this.capacitorListenPromise = this.capacitorSpeechService.startListening(bcp47).catch(error => {
-      this.voiceError = String(error);
+    const generation = this.generation;
+    this.capacitorListenPromise = this.capacitorSpeechService.startListening(this.systemLocale).catch(error => {
+      if (generation === this.generation) this.voiceError = this.recognitionError(error);
       return '';
     });
   }

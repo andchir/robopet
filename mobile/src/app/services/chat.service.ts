@@ -1,3 +1,4 @@
+import { defaultSttMode, SttMode } from './speech-settings';
 import { DEFAULT_HISTORY_SIZE, DEFAULT_LLM_MODEL, isValidHistorySize } from './llm-defaults';
 import { Injectable, OnDestroy } from '@angular/core';
 import { Observable, Subject } from 'rxjs';
@@ -210,19 +211,6 @@ function pickRandom<T>(arr: T[]): T {
   return arr[Math.floor(Math.random() * arr.length)];
 }
 
-export type SttMode = 'gigaam' | 'native' | 'capacitor';
-
-export function normalizeSttMode(value: string | null): SttMode {
-  return value === 'native' || value === 'capacitor' ? value : 'gigaam';
-}
-
-// Keep the lesson recognizer separate from the user's saved mode and interface language.
-export function recognitionForRole(role: ChatRole, mode: SttMode, language: string) {
-  return role === 'englishTeacher'
-    ? {mode: 'gigaam' as const, language: 'multilingual'}
-    : {mode, language};
-}
-
 export interface LlmSettings {
   baseUrl: string;
   apiKey: string;
@@ -240,7 +228,7 @@ export class ChatService implements OnDestroy {
   private language = 'en';
   private robotName = 'RoboPet';
   private roleSettings: RoleSettings = {role: 'standard', customPrompt: ''};
-  private sttMode: SttMode = 'gigaam';
+  private sttMode: SttMode = defaultSttMode();
   private llmSettings: Required<LlmSettings> = {
     baseUrl: '', apiKey: '', modelName: '', historySize: DEFAULT_HISTORY_SIZE,
   };
@@ -306,11 +294,11 @@ export class ChatService implements OnDestroy {
   }
 
   getSttMode(): SttMode {
-    return recognitionForRole(this.getRole(), this.sttMode, this.language).mode;
+    return this.sttMode;
   }
 
   getSttLanguage(): string {
-    return recognitionForRole(this.getRole(), this.sttMode, this.language).language;
+    return this.sttMode === 'gigaam' && this.getRole() === 'englishTeacher' ? 'multilingual' : this.language;
   }
 
   setLlmSettings(settings: LlmSettings): void {

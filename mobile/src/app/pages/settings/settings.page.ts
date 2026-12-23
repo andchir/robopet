@@ -10,7 +10,8 @@ import { Preferences } from '@capacitor/preferences';
 import { firstValueFrom } from 'rxjs';
 import { ModalController, ToastController } from '@ionic/angular';
 import { TranslocoService } from '@jsverse/transloco';
-import { normalizeSttMode, recognitionForRole, ChatService, LlmSettings, SttMode } from '../../services/chat.service';
+import { defaultSttMode, loadSttMode, saveSttMode, SttMode } from '../../services/speech-settings';
+import { ChatService, LlmSettings } from '../../services/chat.service';
 import { QrDisplayModalComponent } from './qr-display-modal.component';
 import { QrScannerModalComponent } from './qr-scanner-modal.component';
 
@@ -44,9 +45,9 @@ export class SettingsPage implements OnInit {
   get missingRolePrompt(): boolean {
     return this.roleSettings.role === 'custom' && !this.roleSettings.customPrompt.trim();
   }
-  sttMode: SttMode = 'gigaam';
-  get recognition() {
-    return recognitionForRole(this.roleSettings.role, this.sttMode, this.ttsLang);
+  sttMode: SttMode = defaultSttMode();
+  get offlineLanguage(): string {
+    return this.roleSettings.role === 'englishTeacher' ? 'multilingual' : this.ttsLang;
   }
   llmBaseUrl = 'https://api.openai.com/v1';
   llmApiKey = '';
@@ -77,7 +78,7 @@ export class SettingsPage implements OnInit {
     const lang = await Preferences.get({ key: 'ttsLang' });
     const name = await Preferences.get({ key: 'robotName' });
     this.roleSettings = await loadRoleSettings();
-    const sttMode = await Preferences.get({ key: 'sttMode' });
+    this.sttMode = await loadSttMode();
     const llmBaseUrl = await Preferences.get({ key: 'llmBaseUrl' });
     const llmApiKey = await Preferences.get({ key: 'llmApiKey' });
     const llmModelName = await Preferences.get({ key: 'llmModelName' });
@@ -87,7 +88,6 @@ export class SettingsPage implements OnInit {
     if (camera.value) this.cameraPosition = camera.value as 'front' | 'rear';
     if (lang.value) this.ttsLang = lang.value;
     if (name.value) this.robotName = name.value;
-    if (sttMode.value) this.sttMode = normalizeSttMode(sttMode.value);
     if (llmBaseUrl.value) this.llmBaseUrl = llmBaseUrl.value;
     if (llmApiKey.value) this.llmApiKey = llmApiKey.value;
     this.llmModelName = await loadLlmModel(this.llmBaseUrl, llmModelName.value);
@@ -95,8 +95,7 @@ export class SettingsPage implements OnInit {
   }
 
   async onSpeechLanguageChange(): Promise<void> {
-    const {mode, language} = this.recognition;
-    if (mode === 'gigaam') await this.gigaam.checkLanguage(language);
+    if (this.sttMode === 'gigaam') await this.gigaam.checkLanguage(this.offlineLanguage);
   }
 
   async previewVoice(): Promise<void> {
@@ -123,7 +122,7 @@ export class SettingsPage implements OnInit {
     await Preferences.set({ key: 'ttsLang', value: this.ttsLang });
     await Preferences.set({ key: 'robotName', value: this.robotName });
     await saveRoleSettings(this.roleSettings);
-    await Preferences.set({ key: 'sttMode', value: this.sttMode });
+    await saveSttMode(this.sttMode);
     await Preferences.set({ key: 'llmBaseUrl', value: this.llmBaseUrl });
     await Preferences.set({ key: 'llmApiKey', value: this.llmApiKey });
     await Preferences.set({ key: 'llmModelName', value: this.llmModelName });

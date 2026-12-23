@@ -2,16 +2,19 @@
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="108dp" android:height="108dp"
     android:viewportWidth="108" android:viewportHeight="108">
+    <!-- The launcher tints this alpha mask. Leave the irises transparent. -->
+    <path
+        android:fillColor="#FFFFFFFF" android:fillType="evenOdd"
+        android:pathData="M25.2,51 C25.2,35 49.2,35 49.2,51 C49.2,65.5 25.2,65.5 25.2,51 Z
+            M29.6,50.5 a8,8 0,1 0,16 0 a8,8 0,1 0,-16 0 Z
+            M58.8,51 C58.8,35 82.8,35 82.8,51 C82.8,65.5 58.8,65.5 58.8,51 Z
+            M62.4,50.5 a8,8 0,1 0,16 0 a8,8 0,1 0,-16 0 Z" />
     <path
         android:fillColor="#FFFFFFFF"
-        android:fillType="evenOdd"
-        android:pathData="M28,49 C25,35 29,26 35,29 L45,35 Q54,33 63,35 L73,29 C79,26 83,35 80,49 C90,76 69,79 54,79 C39,79 18,76 28,49 Z
-            M31,45 Q30,31 34,34 L41,38 Q35,40 31,45 Z
-            M77,45 Q78,31 74,34 L67,38 Q73,40 77,45 Z
-            M30,58 C30,44 41,42 54,42 C67,42 78,44 78,58 C78,70 68,72 54,72 C40,72 30,70 30,58 Z
-            M36,55 a6,6 0,1 0,12 0 a6,6 0,1 0,-12 0 Z
-            M60,55 a6,6 0,1 0,12 0 a6,6 0,1 0,-12 0 Z" />
+        android:pathData="M32.6,47.3 a2.1,2.1 0,1 0,4.2 0 a2.1,2.1 0,1 0,-4.2 0 Z
+            M65.4,47.3 a2.1,2.1 0,1 0,4.2 0 a2.1,2.1 0,1 0,-4.2 0 Z" />
     <path
-        android:strokeColor="#FFFFFFFF" android:strokeWidth="3.6"
-        android:strokeLineCap="round" android:pathData="M49,62 Q54,69 59,62" />
+        android:strokeColor="#FFFFFFFF" android:strokeWidth="2.4" android:strokeLineCap="round"
+        android:pathData="M31.2,35 Q37.2,31.7 43.2,35 M64.8,35 Q70.8,31.7 76.8,35
+            M42,70.2 C49.7,74.5 58.3,74.5 66,70.2" />
 </vector>

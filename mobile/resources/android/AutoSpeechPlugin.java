@@ -80,11 +80,18 @@ public class AutoSpeechPlugin extends Plugin {
                 case SpeechRecognizer.ERROR_RECOGNIZER_BUSY:
                 case SpeechRecognizer.ERROR_AUDIO:
                 case SpeechRecognizer.ERROR_CLIENT:
+                    close();
                     call.reject("SpeechRecognizer busy (" + error + ")", "CAPTURE_BUSY");
+                    break;
+                case SpeechRecognizer.ERROR_LANGUAGE_NOT_SUPPORTED:
+                case SpeechRecognizer.ERROR_LANGUAGE_UNAVAILABLE:
+                    close();
+                    call.reject("Speech language unavailable", "LANGUAGE_UNAVAILABLE");
                     break;
                 case SpeechRecognizer.ERROR_NETWORK:
                 case SpeechRecognizer.ERROR_NETWORK_TIMEOUT:
-                    call.reject("Network error");
+                    close();
+                    call.reject("Network error", "NETWORK");
                     break;
                 case SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS:
                     call.reject("Microphone permission denied");

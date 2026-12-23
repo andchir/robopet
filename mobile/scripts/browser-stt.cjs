@@ -25,6 +25,10 @@ const server=http.createServer((req,res)=>{
  const errors=[];page.on('pageerror',err=>errors.push(err.message));
  let modelRequests=0, slow=false;
  await page.route('https://huggingface.co/**',route=>{modelRequests++;return slow ? route.fulfill({status:307,headers:{location:'http://127.0.0.1:14200/slow-model','access-control-allow-origin':'*'}}) : route.abort();});
+ await page.addInitScript(()=>{
+   localStorage.setItem('CapacitorStorage.sttMode','gigaam');
+   localStorage.setItem('CapacitorStorage.offlineSttSelected','true');
+ });
  await page.goto('http://127.0.0.1:14200/settings');
  await page.getByText('Download model',{exact:true}).waitFor();
  await page.getByText('GigaAM Multilingual — English and Russian',{exact:true}).waitFor();

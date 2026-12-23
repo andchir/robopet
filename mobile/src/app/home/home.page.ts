@@ -4,7 +4,8 @@ import { VoiceButtonComponent } from '../components/voice-button/voice-button.co
 import { Component, OnDestroy, OnInit, ViewChild } from '@angular/core';
 import { Subscription } from 'rxjs';
 import { Preferences } from '@capacitor/preferences';
-import { normalizeSttMode, ChatService, LlmSettings } from '../services/chat.service';
+import { loadSttMode } from '../services/speech-settings';
+import { ChatService, LlmSettings } from '../services/chat.service';
 import { EmotionService } from '../services/emotion.service';
 import { VoiceService } from '../services/voice.service';
 import { RobotResponse } from '../models/types';
@@ -44,7 +45,7 @@ export class HomePage implements OnInit, OnDestroy {
     const lang = (await Preferences.get({ key: 'ttsLang' })).value ?? 'en-US';
     const robotName = (await Preferences.get({ key: 'robotName' })).value ?? 'RoboPet';
     const roleSettings = await loadRoleSettings();
-    const sttMode = normalizeSttMode((await Preferences.get({ key: 'sttMode' })).value);
+    const mode = await loadSttMode();
     const llmBaseUrl = (await Preferences.get({ key: 'llmBaseUrl' })).value ?? 'https://api.openai.com/v1';
     const llmApiKey = (await Preferences.get({ key: 'llmApiKey' })).value ?? '';
     const llmModelName = await loadLlmModel(llmBaseUrl, (await Preferences.get({ key: 'llmModelName' })).value);
@@ -53,7 +54,7 @@ export class HomePage implements OnInit, OnDestroy {
     this.chatService.setLanguage(toLangCode(lang));
     this.chatService.setRobotName(robotName);
     this.chatService.setRole(roleSettings);
-    this.chatService.setSttMode(sttMode);
+    this.chatService.setSttMode(mode);
 
     const llmSettings: LlmSettings = {
       baseUrl: llmBaseUrl,

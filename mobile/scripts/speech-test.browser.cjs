@@ -24,7 +24,7 @@ const server=http.createServer((req,res)=>{
  const browser=await chromium.launch({executablePath:'/opt/google/chrome/chrome',args:['--no-sandbox','--use-fake-ui-for-media-stream','--use-fake-device-for-media-stream','--use-file-for-fake-audio-capture='+path.join(fixtureDir,'microphone.wav')]});
  try{
  const page=await browser.newPage({viewport:{width:390,height:844}});
- await page.addInitScript(()=>{window.recordedStreams=[]; const gum=navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices);navigator.mediaDevices.getUserMedia=async constraints=>{const stream=await gum(constraints);window.recordedStreams.push(stream);return stream;};localStorage.setItem('CapacitorStorage.ttsLang','ru-RU');localStorage.setItem('CapacitorStorage.sttMode','gigaam');});
+ await page.addInitScript(()=>{window.recordedStreams=[]; const gum=navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices);navigator.mediaDevices.getUserMedia=async constraints=>{const stream=await gum(constraints);window.recordedStreams.push(stream);return stream;};localStorage.setItem('CapacitorStorage.ttsLang','ru-RU');localStorage.setItem('CapacitorStorage.sttMode','gigaam');localStorage.setItem('CapacitorStorage.offlineSttSelected','true');});
  page.on('pageerror',e=>console.error('PAGE ERROR',e));
  page.on('console',m=>{if(m.type()==='error')console.error(m.text());});
  await page.goto('http://127.0.0.1:14200/');

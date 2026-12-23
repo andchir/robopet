@@ -1,6 +1,8 @@
 # Android Build Guide — RoboPet
 
-This guide explains how to build an Android APK for the RoboPet app. The app runs entirely on-device — all logic (speech recognition, chat, TTS) lives inside the Ionic/Angular WebView with no backend server required.
+This guide explains how to build an Android APK for RoboPet. The app uses an
+Ionic/Angular WebView and native Capacitor plugins. It can run without the
+RoboPet backend. System recognition and online AI replies may use external services.
 
 ---
 
@@ -39,14 +41,20 @@ The app supports three voice recognition modes, selectable in **Settings → Voi
 
 | Mode | Service | Internet required | Notes |
 |------|---------|:-----------------:|-------|
-| `gigaam` | `GigaAmService` (`onnxruntime-web`) | Only on download button | Default. RU v3 and EN Multilingual models (~225 MB each), downloaded by button and stored in IndexedDB; offline afterwards |
-| `native` | `NativeSpeechService` (Web Speech API) | Yes | Uses `window.SpeechRecognition` inside the WebView — Android/Chrome routes audio to Google servers |
-| `capacitor` | `CapacitorSpeechService` | Usually yes | Uses Android `SpeechRecognizer` via the local `AutoSpeechPlugin` for both push-to-talk and Auto on the home screen. Offline support depends on the system recognition service and installed language packs. |
+| `gigaam` | `GigaAmService` (`onnxruntime-web`) | Only on download button | Optional. RU v3 and EN Multilingual models (~225 MB each) stay in IndexedDB for offline use. |
+| `native` | `NativeSpeechService` (Web Speech API) | Yes | Browser default. Uses the Web Speech API when available. |
+| `capacitor` | `CapacitorSpeechService` | Usually yes | Android default. Uses `SpeechRecognizer` via `AutoSpeechPlugin` for both push-to-talk and Auto. The system provider may send audio to a server. Offline support depends on installed language packs and the service. |
 
-The English teacher role uses GigaAM Multilingual for both languages in manual
-and Auto mode. It reuses the `en` model without changing the saved recognition
-mode or interface language. On final transcription, pauses of at least 400 ms
-separate phrases for independent decoding. Their text forms one chat message.
+Roles never override the selected engine. For English lessons, Android system
+recognition and Web Speech offer a **RU / EN** selector on the home screen.
+It sets the language of the next recording and restarts Auto if active.
+An unavailable recognizer reports an error without switching to GigaAM.
+
+Older versions stored GigaAM as the default. On upgrade those settings use the
+platform default until the user explicitly selects and saves GigaAM again.
+With GigaAM selected, lessons use the multilingual `en` model. Pauses of at
+least 400 ms separate phrases for independent decoding. Their text forms one
+chat message.
 
 ### Voice flow (GigaAM mode)
 
@@ -195,7 +203,7 @@ The `capacitor:sync:after` hook adds these permissions to `mobile/android/app/sr
 <uses-permission android:name="android.permission.INTERNET" />
 ```
 
-> The `INTERNET` permission is required by the `native` and `capacitor` STT modes (both route audio to Google Speech servers by default). It is also needed on manual model download in `gigaam` mode to download the model from Hugging Face CDN.
+> The system speech provider and Web Speech may send audio to a server. GigaAM uses the network only for manual model downloads.
 
 ---
 
@@ -384,7 +392,7 @@ This setting only affects the Gradle daemon — your system `JAVA_HOME` stays un
 
 ## Offline speech on desktop and Android
 
-Run `cd mobile && npm ci && npm start`, then open `http://localhost:4200` in a current Chrome/Edge browser. Microphone capture requires localhost or HTTPS. The app checks the model for the selected speech language on startup and when the language is changed in Settings. If it is missing, the download dialog opens automatically. Press Download model; there is no separate model selector. Settings → Offline speech models reopens the dialog for the currently selected language. The dialog shows progress and supports cancellation/retry. Download is never automatic. Select the matching speech language in Settings and save.
+Run `cd mobile && npm ci && npm start`, then open `http://localhost:4200` in a current Chrome/Edge browser. Microphone capture requires localhost or HTTPS. Choose GigaAM in Settings for offline recognition. Only this mode checks the model at startup and when the speech language changes. If it is missing, the download dialog opens automatically. Press Download model; there is no separate model selector. Settings → Offline speech models reopens the dialog for the currently selected language. The dialog shows progress and supports cancellation/retry. Download is never automatic. Select the matching speech language in Settings and save.
 
 Russian uses the same GigaAM v3 E2E CTC int8 model and log-mel/CTC processing as [giga-pisar-android](https://github.com/moznoazachem/giga-pisar-android). English uses [GigaAM Multilingual CTC int8](https://huggingface.co/i2z1/gigaam-multilingual-ctc-onnx-int8), which also recognizes Russian but has moderate English accuracy. Both run in a Web Worker using locally bundled ONNX Runtime WASM (one thread, no COOP/COEP requirement). Audio is resampled to 16 kHz mono; long recordings are split near silence into chunks under 25 seconds. No audio is sent to an STT server. The old backend audio-upload endpoint has been removed; backend conversations accept `chat_message` text.
 

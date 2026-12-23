@@ -3,7 +3,8 @@ import { Preferences } from '@capacitor/preferences';
 import { PluginListenerHandle } from '@capacitor/core';
 import { SpeechRecognition } from '@capacitor-community/speech-recognition';
 import { TranslocoService } from '@jsverse/transloco';
-import { normalizeSttMode, recognitionForRole, ChatService, SttMode } from '../../services/chat.service';
+import { defaultSttMode, loadSttMode, SttMode } from '../../services/speech-settings';
+import { ChatService } from '../../services/chat.service';
 import { loadRoleSettings } from '../../services/chat-roles';
 import { CapacitorSpeechService } from '../../services/capacitor-speech.service';
 import { VoiceService } from '../../services/voice.service';
@@ -45,7 +46,7 @@ function toLangCode(bcp47: string): string {
   standalone: false,
 })
 export class SpeechTestPage implements OnDestroy {
-  sttMode: SttMode = 'gigaam';
+  sttMode: SttMode = defaultSttMode();
   ttsLang = 'en-US';
   private gigaamLanguage = 'en';
 
@@ -107,13 +108,11 @@ export class SpeechTestPage implements OnDestroy {
   ) {}
 
   async ionViewWillEnter(): Promise<void> {
-    const sttMode = normalizeSttMode((await Preferences.get({ key: 'sttMode' })).value);
+    this.sttMode = await loadSttMode();
     const lang = (await Preferences.get({ key: 'ttsLang' })).value;
     this.ttsLang = lang ?? 'en-US';
     const {role} = await loadRoleSettings();
-    const recognition = recognitionForRole(role, sttMode, toLangCode(this.ttsLang));
-    this.sttMode = recognition.mode;
-    this.gigaamLanguage = recognition.language;
+    this.gigaamLanguage = role === 'englishTeacher' ? 'multilingual' : toLangCode(this.ttsLang);
 
     if (this.sttMode === 'gigaam') {
       this.gigaamService.preload();

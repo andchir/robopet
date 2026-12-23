@@ -4,9 +4,9 @@
     <item>
         <shape android:shape="oval">
             <size android:width="48dp" android:height="48dp" />
-            <gradient android:angle="270" android:startColor="#3BDBBB" android:endColor="#1652D6" />
+            <gradient android:angle="270" android:startColor="#26455F" android:endColor="#101B2C" />
         </shape>
     </item>
-    <item android:width="39dp" android:height="36dp" android:gravity="center" android:bottom="2dp"
+    <item android:width="48dp" android:height="48dp" android:gravity="center"
         android:drawable="@drawable/robopet_head" />
 </layer-list>

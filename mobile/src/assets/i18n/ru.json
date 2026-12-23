@@ -4,6 +4,7 @@
     "emptyTranscript": "Здесь появится то, что вы скажете"
   },
   "voice-button": {
+    "input-language": "Язык распознавания речи",
     "preparingReply": "Готовлю ответ…",
     "speaking": "Отвечаю…",
     "preparing": "Готовлюсь слушать…",
@@ -39,9 +40,10 @@
     "camera-rear": "Основная",
     "stt-mode": "Режим распознавания голоса",
     "stt-mode-gigaam": "GigaAM (офлайн · RU / EN)",
-    "stt-english-teacher": "На уроках GigaAM Multilingual распознаёт русский и английский без переключения языка. Для других ролей сохраняется прежний режим.",
-    "stt-mode-native": "Google Speech (Android)",
-    "stt-mode-capacitor": "Нативный SpeechRecognizer (Android)",
+    "stt-mode-native": "Web Speech (браузер)",
+    "stt-mode-capacitor": "Системное распознавание Android",
+    "stt-switch": "На уроке выбирайте RU или EN рядом с микрофоном.",
+    "stt-system-hint": "Для распознавания может потребоваться интернет и отправка аудио на сервер.",
     "llm-section": "ИИ-ассистент (OpenAI-совместимый API)",
     "llm-base-url": "Базовый URL",
     "llm-api-key": "API-ключ",

@@ -1,5 +1,12 @@
 <div class="voice-controls">
   <div class="capture-controls">
+    <div *ngIf="showLessonLanguage" class="lesson-language" role="group"
+         [attr.aria-label]="'voice-button.input-language' | transloco">
+      <button type="button" lang="ru" aria-label="Русский" [attr.aria-pressed]="inputLanguage === 'ru'"
+              [disabled]="languageLocked" (click)="selectLanguage('ru')">RU</button>
+      <button type="button" lang="en" aria-label="English" [attr.aria-pressed]="inputLanguage === 'en'"
+              [disabled]="languageLocked" (click)="selectLanguage('en')">EN</button>
+    </div>
     <ion-button
       shape="round"
       size="large"

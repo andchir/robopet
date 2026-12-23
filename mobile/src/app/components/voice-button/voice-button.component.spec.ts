@@ -32,7 +32,7 @@ describe('Voice button and auto conversation', () => {
       startRecordingFromStream: jasmine.createSpy(), stopRecordingFromStream: jasmine.createSpy().and.resolveTo('audio'),
       cancelStreamRecording: jasmine.createSpy(), stopSpeaking: jasmine.createSpy().and.resolveTo(),
     };
-    chat = {getSttMode: () => 'gigaam', getLanguage: () => 'ru', getSttLanguage: () => 'ru',
+    chat = {getRole: () => 'standard', getSttMode: () => 'gigaam', getLanguage: () => 'ru', getSttLanguage: () => 'ru',
       processMessage: jasmine.createSpy(), notifyInterrupted: jasmine.createSpy()};
     gigaam = {isLoading$: of(false),isTranscribing$: of(false),isBusy$: of(false),initialize:jasmine.createSpy().and.resolveTo(),transcribePreview:jasmine.createSpy().and.resolveTo(''),transcribe:jasmine.createSpy().and.resolveTo('Привет')};
     vad = {start:jasmine.createSpy().and.resolveTo(),stop:jasmine.createSpy(),reset:jasmine.createSpy(),getStream:()=>({}),onSpeechEnd$:speechEnd,onSpeechStart$:speechStart,onSpeechPreview$:preview};
@@ -91,6 +91,48 @@ describe('Voice button and auto conversation', () => {
       (capacitor as any).android = plugin;
     });
     afterEach(() => component.ngOnDestroy());
+
+    it('uses the selected lesson language for a whole hold without changing other roles', async () => {
+      expect(component.showLessonLanguage).toBeFalse();
+      chat.getRole = () => 'englishTeacher';
+      expect(component.showLessonLanguage).toBeTrue();
+      expect(component.inputLanguage).toBe('ru');
+      await component.selectLanguage('en');
+      plugin.start.and.resolveTo({matches: ['hello']});
+      await component.onPress();
+      await component.selectLanguage('ru');
+      expect(component.inputLanguage).toBe('en');
+      await component.onRelease();
+      expect(plugin.start).toHaveBeenCalledOnceWith({language: 'en-US', session: 1});
+      expect(chat.processMessage).toHaveBeenCalledOnceWith('hello');
+      expect(chat.getLanguage()).toBe('ru');
+      chat.getRole = () => 'standard';
+      expect(component.inputLanguage).toBe('ru');
+      expect(gigaam.initialize).not.toHaveBeenCalled();
+    });
+
+    it('restarts Auto in the new language and ignores stale recognition', fakeAsync(() => {
+      chat.getRole = () => 'englishTeacher';
+      let finish!: (value: {matches: string[]}) => void;
+      plugin.start.and.callFake(() => new Promise(resolve => finish = resolve));
+      startAuto();
+      const old = finish;
+      void component.selectLanguage('en');
+      flushMicrotasks();
+      expect(plugin.start.calls.allArgs()).toEqual([
+        [{language: 'ru-RU', session: 1}], [{language: 'en-US', session: 2}],
+      ]);
+      old({matches: ['старая фраза']});
+      speech({session: 1, text: 'старая фраза'});
+      finish({matches: ['new phrase']});
+      tick(200);
+      expect(chat.processMessage).toHaveBeenCalledOnceWith('new phrase');
+      expect(plugin.start.calls.mostRecent().args[0].language).toBe('en-US');
+      expect(component.autoMode).toBeTrue();
+      expect(gigaam.initialize).not.toHaveBeenCalled();
+      component.stopCapture();
+      flushMicrotasks();
+    }));
 
     it('restarts on timeout or no match and retries a busy microphone once', fakeAsync(() => {
       plugin.start.and.resolveTo({});
@@ -242,6 +284,28 @@ describe('Voice button and auto conversation', () => {
       session.onend();
       flushMicrotasks();
     }
+    it('uses RU/EN for Web Speech lessons in both manual and Auto mode', fakeAsync(() => {
+      chat.getRole = () => 'englishTeacher';
+      void component.selectLanguage('en');
+      void component.onPress();
+      flushMicrotasks();
+      expect(sessions[0].lang).toBe('en-US');
+      void component.onRelease();
+      flushMicrotasks();
+      finish(sessions[0], 'hello');
+      expect(chat.processMessage).toHaveBeenCalledOnceWith('hello');
+      startAuto();
+      expect(sessions[1].lang).toBe('en-US');
+      void component.selectLanguage('ru');
+      finish(sessions[1], 'stale');
+      expect(sessions[2].lang).toBe('ru-RU');
+      finish(sessions[2], 'привет');
+      expect(chat.processMessage.calls.allArgs()).toEqual([['hello'], ['привет']]);
+      expect(gigaam.initialize).not.toHaveBeenCalled();
+      component.stopCapture();
+      tick(200);
+    }));
+
     it('uses one microphone and keeps listening during TTS', fakeAsync(() => {
       chat.processMessage.and.callFake(() => speaking.next(true));
       startAuto();
@@ -501,9 +565,21 @@ describe('Voice button and auto conversation', () => {
       ],
     }).compileComponents();
     const fixture = TestBed.createComponent(VoiceButtonComponent);
-    spyOn(fixture.componentInstance, 'ngOnInit').and.resolveTo();
+    spyOn(fixture.componentInstance, 'ngOnInit').and.stub();
     fixture.detectChanges();
     const button = fixture.nativeElement.querySelector('ion-button');
+    expect(fixture.nativeElement.querySelector('.lesson-language')).toBeNull();
+    chat.getSttMode = () => 'capacitor';
+    chat.getRole = () => 'englishTeacher';
+    fixture.detectChanges();
+    const english = fixture.nativeElement.querySelector('.lesson-language [lang="en"]');
+    expect(english.getAttribute('aria-pressed')).toBe('false');
+    english.click();
+    fixture.detectChanges();
+    expect(english.getAttribute('aria-pressed')).toBe('true');
+    chat.getSttMode = () => 'gigaam';
+    fixture.detectChanges();
+    expect(fixture.nativeElement.querySelector('.lesson-language')).toBeNull();
     expect(button.color).toBe('primary');
     expect(fixture.nativeElement.querySelector('[role=status]').textContent).toContain('voice-button.ready');
     loading.next(true); fixture.detectChanges();

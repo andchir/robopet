@@ -43,7 +43,10 @@ function createIris(): HTMLCanvasElement {
 export class FaceRenderer {
   private readonly iris = createIris();
 
-  constructor(private readonly ctx: CanvasRenderingContext2D) {}
+  constructor(
+    private readonly ctx: CanvasRenderingContext2D,
+    private readonly lineScale = 1,
+  ) {}
 
   draw(face: FaceMotion): void {
     const { ctx } = this;
@@ -82,7 +85,7 @@ export class FaceRenderer {
     ctx.moveTo(-20, 2);
     ctx.quadraticCurveTo(0, -9 - params.mouthOpen * 0.3, 20, 2);
     ctx.strokeStyle = '#d1e6f8';
-    ctx.lineWidth = 3.8;
+    ctx.lineWidth = 3.8 * this.lineScale;
     ctx.stroke();
     ctx.restore();
 
@@ -189,7 +192,7 @@ export class FaceRenderer {
     ctx.ellipse(0, lower * 0.75, width * 0.74, opening * 0.46, 0, 0, TAU);
     ctx.fill();
     ctx.restore();
-    ctx.lineWidth = 3.6;
+    ctx.lineWidth = 3.6 * this.lineScale;
     ctx.strokeStyle = '#e5f4ff';
     ctx.stroke(lips);
     ctx.restore();

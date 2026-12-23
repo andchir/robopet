@@ -60,7 +60,16 @@ npx cap open android   # or: npx cap open ios
 
 Then build and run from Android Studio / Xcode.
 
-Voice recognition defaults to GigaAM (Russian v3 / English Multilingual). Download each model once using **Settings → Offline speech models**; progress is shown in a dialog. Afterwards recognition runs locally without internet. Hold/release the microphone button, or enable **Auto** to reply after a speech pause. See [BUILD.md](BUILD.md) for setup and offline limits.
+Choose a recognizer under **Settings → Voice recognition mode** and tap
+**Save**. All roles use your selection. Android defaults to the system
+recognizer and browsers default to Web Speech. Both may send audio to the
+recognition provider and require internet access. Previously saved system
+and Web Speech selections are preserved.
+
+GigaAM runs only when explicitly selected. To keep using it after upgrading
+from a version that enabled it automatically, select **GigaAM** again and save.
+Download the offline model once when prompted. Hold the microphone button
+to speak, or enable **Auto** to send each phrase after a pause.
 
 ### Build a debug APK
 
@@ -130,11 +139,12 @@ starts a new conversation.
 grammar in the learner’s language and gently corrects one mistake at a time.
 Ask for English-only practice to keep the conversation in English.
 
-Speak Russian or English in the same lesson, using either the microphone button
-or Auto. This role uses GigaAM Multilingual locally, even if you normally use
-another recognizer. Download the model once (about 225 MB) if prompted.
-An installed English GigaAM model already covers both languages. A brief pause
-between languages helps recognition. Switching roles restores your usual mode.
+With Android system recognition or Web Speech, select **RU** or **EN** next to the microphone
+before speaking. Switching during Auto discards the unfinished phrase and starts
+listening in the new language. The interface and voice settings stay unchanged.
+For automatic bilingual recognition, select **GigaAM**. Its English model
+(about 225 MB) covers both languages offline. A brief pause between languages
+helps recognition.
 
 The robot switches pronunciation within a reply, reading Latin text in English
 and Cyrillic text in Russian. Piper uses the saved voice for each language,

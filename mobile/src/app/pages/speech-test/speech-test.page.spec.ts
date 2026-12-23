@@ -20,6 +20,7 @@ describe('Speech test GigaAM recording lifecycle', () => {
     gigaam.initialize.and.resolveTo(); gigaam.transcribe.and.resolveTo('');
     page = new SpeechTestPage({} as any, voice, gigaam, {} as any,
       {translate: (key: string) => key} as any, {run: (fn: () => void) => fn()} as any, {detectChanges: () => {}} as any);
+    page.sttMode = 'gigaam';
   });
   afterEach(() => page.ngOnDestroy());
   it('replaces a partial word on the test screen while keeping prior utterances', () => {
@@ -80,7 +81,9 @@ describe('Speech test GigaAM recording lifecycle', () => {
       await Preferences.set({key: 'robotRole', value: 'englishTeacher'});
       await Preferences.set({key: 'sttMode', value: 'capacitor'});
       await page.ionViewWillEnter();
-      expect(page.sttMode).toBe('gigaam');
+      expect(page.sttMode).toBe('capacitor');
+      expect(gigaam.preload).not.toHaveBeenCalled();
+      page.sttMode = 'gigaam';
       expect(page.ttsLang).toBe('ru-RU');
       await page.toggle();
       await page.toggle();

@@ -11,6 +11,7 @@ import { SettingsPage } from './settings.page';
 describe('Settings page', () => {
   afterEach(async () => {
     await Preferences.remove({key: 'sttMode'});
+    await Preferences.remove({key: 'offlineSttSelected'});
     await Preferences.remove({key: 'robotRole'});
     await Preferences.remove({key: 'customRolePrompt'});
     await Preferences.remove({key: 'llmHistorySize'});
@@ -56,20 +57,33 @@ describe('Settings page', () => {
     expect(page.llmHistorySize).toBe(12);
   });
 
-  it('checks the bilingual model on save without overwriting the selected speech mode', async () => {
+  it('offers the same recognizers in lessons and never replaces an online choice with GigaAM', async () => {
     const fixture = TestBed.createComponent(SettingsPage);
     const page = fixture.componentInstance;
     const check = spyOn(page.gigaam, 'checkLanguage').and.resolveTo(true);
-    await page.ngOnInit();
-    page.sttMode = 'native';
+    fixture.detectChanges();
+    await fixture.whenStable();
     page.roleSettings.role = 'englishTeacher';
+    fixture.detectChanges();
+    const root: HTMLElement = fixture.nativeElement;
+    const selector = root.querySelector('ion-select-option[value="native"]')!.closest('ion-select')!;
+    const choices = Array.from(selector.querySelectorAll('ion-select-option'), option => option.value);
+    expect(choices).toEqual(['capacitor', 'native', 'gigaam']);
+    for (const mode of ['native', 'capacitor'] as const) {
+      selector.value = mode;
+      selector.dispatchEvent(new CustomEvent('ionChange', {detail: {value: mode}}));
+      fixture.detectChanges();
+      await page.save();
+      expect(TestBed.inject(ChatService).getSttMode()).toBe(mode);
+      await page.ngOnInit();
+      expect(page.sttMode).toBe(mode);
+      expect(check).not.toHaveBeenCalled();
+    }
+    page.sttMode = 'gigaam';
     await page.save();
     expect(check).toHaveBeenCalledOnceWith('multilingual');
-    expect((await Preferences.get({key: 'sttMode'})).value).toBe('native');
-    expect(TestBed.inject(ChatService).getSttMode()).toBe('gigaam');
-    page.roleSettings.role = 'standard';
-    await page.save();
-    expect(TestBed.inject(ChatService).getSttMode()).toBe('native');
+    await page.ngOnInit();
+    expect(page.sttMode).toBe('gigaam');
   });
 
   it('shows all roles and saves only a nonempty custom prompt', async () => {

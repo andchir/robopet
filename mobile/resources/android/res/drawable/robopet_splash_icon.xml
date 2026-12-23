@@ -4,9 +4,8 @@
 <layer-list xmlns:android="http://schemas.android.com/apk/res/android">
     <item android:drawable="@drawable/robopet_background" />
     <item
-        android:width="154dp"
-        android:height="141dp"
-        android:bottom="6dp"
+        android:width="192dp"
+        android:height="192dp"
         android:gravity="center"
         android:drawable="@drawable/robopet_head" />
 </layer-list>

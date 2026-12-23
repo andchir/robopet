@@ -41,12 +41,12 @@ describe('Chat API availability', () => {
     fetchSpy = spyOn(window, 'fetch');
   });
   afterEach(() => service.ngOnDestroy());
-  it('uses bilingual recognition only for English lessons and retains the original preferences', () => {
+  it('keeps the selected engine across roles and uses the bilingual model only for offline lessons', () => {
     for (const mode of ['native', 'capacitor', 'gigaam'] as const) {
       service.setSttMode(mode);
       service.setRole({role: 'englishTeacher', customPrompt: ''});
-      expect(service.getSttMode()).toBe('gigaam');
-      expect(service.getSttLanguage()).toBe('multilingual');
+      expect(service.getSttMode()).toBe(mode);
+      expect(service.getSttLanguage()).toBe(mode === 'gigaam' ? 'multilingual' : 'ru');
       expect(service.getLanguage()).toBe('ru');
       service.setRole({role: 'teacher', customPrompt: ''});
       expect(service.getSttMode()).toBe(mode);

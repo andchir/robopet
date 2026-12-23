@@ -4,6 +4,7 @@
     "emptyTranscript": "What you say will appear here"
   },
   "voice-button": {
+    "input-language": "Speech recognition language",
     "preparingReply": "Preparing a reply…",
     "speaking": "Answering…",
     "preparing": "Getting ready to listen…",
@@ -39,9 +40,10 @@
     "camera-rear": "Rear",
     "stt-mode": "Voice recognition mode",
     "stt-mode-gigaam": "GigaAM (offline · RU / EN)",
-    "stt-english-teacher": "GigaAM Multilingual recognizes Russian and English during lessons without switching languages. Other roles keep your preferred mode.",
-    "stt-mode-native": "Google Speech (Android)",
-    "stt-mode-capacitor": "Native SpeechRecognizer (Android)",
+    "stt-mode-native": "Web Speech (browser)",
+    "stt-mode-capacitor": "Android system recognition",
+    "stt-switch": "Choose RU or EN beside the microphone during lessons.",
+    "stt-system-hint": "Speech recognition may send audio to a server and require internet access.",
     "llm-section": "AI Assistant (OpenAI-compatible API)",
     "llm-base-url": "Base URL",
     "llm-api-key": "API Key",
