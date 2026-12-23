@@ -25,6 +25,7 @@
       "familyPsychologist": "Family psychologist",
       "motivator": "Motivator",
       "teacher": "Teacher",
+      "englishTeacher": "English teacher",
       "alien": "Alien",
       "custom": "Custom role"
     },
@@ -38,6 +39,7 @@
     "camera-rear": "Rear",
     "stt-mode": "Voice recognition mode",
     "stt-mode-gigaam": "GigaAM (offline · RU / EN)",
+    "stt-english-teacher": "GigaAM Multilingual recognizes Russian and English during lessons without switching languages. Other roles keep your preferred mode.",
     "stt-mode-native": "Google Speech (Android)",
     "stt-mode-capacitor": "Native SpeechRecognizer (Android)",
     "llm-section": "AI Assistant (OpenAI-compatible API)",
@@ -92,7 +94,7 @@
     "hint-gigaam": "Tap the microphone, wait for recording to start, and say a phrase. Then press Stop — GigaAM will transcribe the recording."
   },
   "gigaam": {
-    "description": "Download the speech model for your selected language once to use it offline.",
+    "description": "Download the speech model once to use it offline.",
     "size": "Model size: about 225 MB.",
     "ready": "Model downloaded and ready to use offline.",
     "cancel": "Cancel",
@@ -100,7 +102,7 @@
     "close": "Close",
     "manage": "Offline speech models",
     "language-ru": "Language: Russian",
-    "language-en": "Language: English"
+    "language-en": "GigaAM Multilingual — English and Russian"
   },
   "piper": {
     "manage": "Download / check Piper voice",

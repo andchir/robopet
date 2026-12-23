@@ -1,6 +1,11 @@
 import { Injectable, NgZone } from '@angular/core';
 import { BehaviorSubject, combineLatest, map } from 'rxjs';
 
+// 'en' is the existing storage key for GigaAM Multilingual (English and Russian).
+function modelKey(language: string): 'ru' | 'en' {
+  return language.toLowerCase().startsWith('ru') ? 'ru' : 'en';
+}
+
 @Injectable({ providedIn: 'root' })
 export class GigaAmService {
   private worker: Worker | null = null;
@@ -23,7 +28,7 @@ export class GigaAmService {
 
   constructor(private zone: NgZone) {}
 
-  private request(type: string, key: string, audio?: Float32Array): Promise<any> {
+  private request(type: string, key: string, audio?: Float32Array, splitOnPauses = false): Promise<any> {
     if (!this.worker) {
       this.worker = new Worker(new URL('assets/gigaam/worker.mjs', document.baseURI), {type: 'module'});
       this.worker.onmessage = ({data}) => this.zone.run(() => {
@@ -40,13 +45,13 @@ export class GigaAmService {
     const id = ++this.sequence;
     return new Promise((resolve, reject) => {
       this.pending.set(id, {resolve, reject});
-      this.worker!.postMessage({id, type, key, audio}, audio ? [audio.buffer] : []);
+      this.worker!.postMessage({id, type, key, audio, splitOnPauses}, audio ? [audio.buffer] : []);
     });
   }
 
   /** Resolve the model from the application's speech language, never from a model selector. */
   async checkLanguage(language: string, showInstalled = false): Promise<boolean> {
-    const key = language.toLowerCase().startsWith('ru') ? 'ru' : 'en';
+    const key = modelKey(language);
     this.requestedLanguage = key;
     const check = ++this.languageCheck;
     if (this.downloading) return false;
@@ -93,7 +98,7 @@ export class GigaAmService {
   }
 
   async initialize(language = 'ru'): Promise<void> {
-    const key = language.startsWith('en') ? 'en' : 'ru';
+    const key = modelKey(language);
     if (!await this.request('status', key)) {
       await this.openModels(key);
       throw new Error('Download the GigaAM model first / Сначала скачайте модель GigaAM');
@@ -108,14 +113,14 @@ export class GigaAmService {
     this.transcribing.next(true);
     try {
       const audio = await this.decodeToFloat32(audioBase64);
-      return await this.request('transcribe', language.startsWith('en') ? 'en' : 'ru', audio);
+      return await this.request('transcribe', modelKey(language), audio, language === 'multilingual');
     } finally { this.transcribing.next(false); }
   }
 
   /** Auto has already initialized the worker. A preview never replaces the final take. */
   async transcribePreview(buffer: AudioBuffer, language: string): Promise<string> {
     const audio = await this.resample(buffer);
-    return this.request('transcribe', language.startsWith('en') ? 'en' : 'ru', audio);
+    return this.request('transcribe', modelKey(language), audio);
   }
 
   private async decodeToFloat32(base64: string): Promise<Float32Array> {

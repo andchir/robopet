@@ -66,7 +66,10 @@ export class HomePage implements OnInit, OnDestroy {
     this.subs.push(
       this.chatService.onResponse$.subscribe((resp: RobotResponse) => {
         this.emotionService.setEmotion(resp.emotion);
-        this.voiceService.speak(resp.text, this.ttsLang).catch(() => {});
+        const speech = this.chatService.getRole() === 'englishTeacher'
+          ? this.voiceService.speakBilingual(resp.text, this.ttsLang)
+          : this.voiceService.speak(resp.text, this.ttsLang);
+        speech.catch(() => {});
       }),
     );
   }

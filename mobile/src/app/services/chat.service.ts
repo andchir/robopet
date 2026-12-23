@@ -3,7 +3,7 @@ import { Injectable, OnDestroy } from '@angular/core';
 import { Observable, Subject } from 'rxjs';
 import { Emotion, RobotResponse } from '../models/types';
 
-import { buildSystemPrompt, RoleSettings } from './chat-roles';
+import { buildSystemPrompt, ChatRole, RoleSettings } from './chat-roles';
 import { Intent, ROLE_REPLIES } from './role-replies';
 
 const INTENT_EMOTIONS: Record<Intent, Emotion> = {
@@ -216,6 +216,13 @@ export function normalizeSttMode(value: string | null): SttMode {
   return value === 'native' || value === 'capacitor' ? value : 'gigaam';
 }
 
+// Keep the lesson recognizer separate from the user's saved mode and interface language.
+export function recognitionForRole(role: ChatRole, mode: SttMode, language: string) {
+  return role === 'englishTeacher'
+    ? {mode: 'gigaam' as const, language: 'multilingual'}
+    : {mode, language};
+}
+
 export interface LlmSettings {
   baseUrl: string;
   apiKey: string;
@@ -275,6 +282,10 @@ export class ChatService implements OnDestroy {
     this.robotName = name;
   }
 
+  getRole(): ChatRole {
+    return this.roleSettings.role;
+  }
+
   setRole({role, customPrompt}: RoleSettings): void {
     const prompt = role === 'custom' ? customPrompt.trim() : '';
     if (role === this.roleSettings.role && prompt === this.roleSettings.customPrompt) return;
@@ -295,7 +306,11 @@ export class ChatService implements OnDestroy {
   }
 
   getSttMode(): SttMode {
-    return this.sttMode;
+    return recognitionForRole(this.getRole(), this.sttMode, this.language).mode;
+  }
+
+  getSttLanguage(): string {
+    return recognitionForRole(this.getRole(), this.sttMode, this.language).language;
   }
 
   setLlmSettings(settings: LlmSettings): void {
@@ -392,8 +407,15 @@ export class ChatService implements OnDestroy {
     }
   }
 
-  private localPhrase(intent: Intent): string {
-    const lang = this.language === 'ru' ? 'ru' : 'en';
+  private replyLanguage(text: string): 'ru' | 'en' {
+    if (this.getRole() === 'englishTeacher') {
+      if (/[а-яё]/i.test(text)) return 'ru';
+      if (/[a-z]/i.test(text)) return 'en';
+    }
+    return this.language === 'ru' ? 'ru' : 'en';
+  }
+
+  private localPhrase(intent: Intent, lang: 'ru' | 'en'): string {
     const {role} = this.roleSettings;
     const phrase = role === 'standard' || role === 'custom'
       ? pickRandom(RESPONSES[lang][intent])
@@ -402,8 +424,9 @@ export class ChatService implements OnDestroy {
   }
 
   private replyLocally(userText: string, strict = false): void {
-    const intent = detectIntent(userText, this.language, strict, this.robotName);
-    const text = this.localPhrase(intent);
+    const lang = this.replyLanguage(userText);
+    const intent = detectIntent(userText, lang, strict, this.robotName);
+    const text = this.localPhrase(intent, lang);
     this.addToHistory({role: 'assistant', content: text});
     this.response$.next({text, emotion: INTENT_EMOTIONS[intent]});
   }
@@ -418,15 +441,16 @@ export class ChatService implements OnDestroy {
 
     const apiAvailable = navigator.onLine !== false && this.isLlmConfigured() && !this.apiUnavailable;
     // Only the model can interpret a user-defined role, even for greetings.
+    const lang = this.replyLanguage(userText);
     if (!apiAvailable || (this.roleSettings.role !== 'custom' &&
-        detectIntent(userText, this.language, true, this.robotName) !== 'default')) {
+        detectIntent(userText, lang, true, this.robotName) !== 'default')) {
       this.skipThinkingPhrase = false;
       this.replyLocally(userText, !!apiAvailable);
       return;
     }
 
     if (!this.skipThinkingPhrase) {
-      this.response$.next({text: this.localPhrase('thinking'), emotion: 'thinking'});
+      this.response$.next({text: this.localPhrase('thinking', lang), emotion: 'thinking'});
     }
     this.skipThinkingPhrase = false;
     this.isInLlmCycle = true;

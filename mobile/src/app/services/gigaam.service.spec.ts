@@ -19,6 +19,21 @@ describe('GigaAM language-driven model selection', () => {
     expect(samples[6000]).toBeCloseTo(0.1);
   });
 
+  it('reuses the English model for lessons and separates phrases only on final transcription', async () => {
+    request.and.resolveTo(true);
+    await service.checkLanguage('multilingual');
+    expect(service.selectedLanguage).toBe('en');
+    expect(service.dialogOpen).toBeFalse();
+    const samples = new Float32Array(16000);
+    spyOn<any>(service, 'decodeToFloat32').and.resolveTo(samples);
+    await service.transcribe('audio', 'multilingual');
+    await service.transcribePreview(new AudioBuffer({length: 16000, sampleRate: 16000}), 'multilingual');
+    expect(request.calls.allArgs()).toEqual([
+      ['status', 'en'], ['status', 'en'], ['initialize', 'en'],
+      ['transcribe', 'en', samples, true], ['transcribe', 'en', jasmine.any(Float32Array)],
+    ]);
+  });
+
   it('opens the download dialog for the selected language without downloading', async () => {
     request.and.resolveTo(false);
     await service.checkLanguage('ru-RU');

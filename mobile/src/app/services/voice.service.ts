@@ -1,3 +1,4 @@
+import { SpeechSegment, splitBilingualSpeech } from './bilingual-speech';
 import { PiperService } from './piper.service';
 import { savedPiperVoice } from './piper-voices';
 import { SupertonicService } from './supertonic.service';
@@ -82,7 +83,16 @@ export class VoiceService {
     return audio;
   }
 
-  async speak(text: string, lang = 'ru-RU', engineOverride?: string, voiceOverride?: string): Promise<void> {
+  speak(text: string, lang = 'ru-RU', engineOverride?: string, voiceOverride?: string): Promise<void> {
+    return this.speakSegments([{text, lang}], engineOverride, voiceOverride);
+  }
+
+  speakBilingual(text: string, fallbackLang: string): Promise<void> {
+    return this.speakSegments(splitBilingualSpeech(text, fallbackLang));
+  }
+
+  // One generation covers the whole reply, including pauses between languages.
+  private async speakSegments(segments: SpeechSegment[], engineOverride?: string, voiceOverride?: string): Promise<void> {
     const generation = ++this.speakGeneration;
     this.stopPlayback();
     this.supertonic.cancelSynthesis();
@@ -97,31 +107,29 @@ export class VoiceService {
       // Android may have no system TTS engine. Offline voices still work.
       try { await TextToSpeech.stop(); } catch { /* No system playback to stop. */ }
       const engine = engineOverride ?? (await Preferences.get({key: 'ttsEngine'})).value ?? 'supertonic';
-      const voice = voiceOverride ?? (engine === 'piper'
-        ? await savedPiperVoice(lang)
-        : (await Preferences.get({key: 'ttsVoice'})).value ?? 'M1');
-      if (generation !== this.speakGeneration) return;
-      if (engine === 'system') {
-        await this.speakSystem(text, lang, generation);
-      } else {
-        const offline = engine === 'piper' ? this.piper : this.supertonic;
-        const result = await offline.synthesize(text, lang, voice);
-        if (!result || generation !== this.speakGeneration) return;
-        const ready = await resumed;
+      const offline = engine === 'piper' ? this.piper : this.supertonic;
+      for (const [index, {text, lang}] of segments.entries()) {
         if (generation !== this.speakGeneration) return;
-        if (!ready) throw new Error('Audio playback is unavailable');
-        const buffer = this.audioContext.createBuffer(1, result.audio.length, result.sampleRate);
-        buffer.copyToChannel(new Float32Array(result.audio), 0);
-        const source = this.audioContext.createBufferSource();
-        source.buffer = buffer; source.connect(this.audioContext.destination); this.source = source;
-        await new Promise<void>(resolve => {
-          this.finishPlayback = resolve;
-          source.onended = () => {source.disconnect(); resolve();};
-          source.start();
-          this.playback = {text, started: Date.now()};
-          this.preparing$.next(false);
-          this.playing$.next(true);
-        });
+        if (index > 0) {
+          this.endPlayback();
+          this.source = undefined;
+          this.finishPlayback = undefined;
+          this.preparing$.next(true);
+        }
+        if (engine === 'system') {
+          await this.speakSystem(text, lang, generation);
+        } else {
+          const voice = voiceOverride ?? (engine === 'piper'
+            ? await savedPiperVoice(lang)
+            : (await Preferences.get({key: 'ttsVoice'})).value ?? 'M1');
+          if (generation !== this.speakGeneration) return;
+          const result = await offline.synthesize(text, lang, voice);
+          if (!result || generation !== this.speakGeneration) return;
+          const ready = await resumed;
+          if (generation !== this.speakGeneration) return;
+          if (!ready) throw new Error('Audio playback is unavailable');
+          await this.playAudio(this.audioContext, text, result.audio, result.sampleRate);
+        }
       }
     } catch (error) {
       if ((error as Error).message !== 'CANCELLED') console.error('[Voice] TTS error', error);
@@ -134,6 +142,23 @@ export class VoiceService {
         this.speaking$.next(false);
       }
     }
+  }
+
+  private playAudio(context: AudioContext, text: string, audio: Float32Array, sampleRate: number): Promise<void> {
+    const buffer = context.createBuffer(1, audio.length, sampleRate);
+    buffer.copyToChannel(new Float32Array(audio), 0);
+    const source = context.createBufferSource();
+    source.buffer = buffer;
+    source.connect(context.destination);
+    this.source = source;
+    return new Promise<void>(resolve => {
+      this.finishPlayback = resolve;
+      source.onended = () => {source.disconnect(); resolve();};
+      source.start();
+      this.playback = {text, started: Date.now()};
+      this.preparing$.next(false);
+      this.playing$.next(true);
+    });
   }
 
   private async speakSystem(text: string, lang: string, generation: number): Promise<void> {

@@ -51,7 +51,7 @@ self.onmessage = ({data}) => {
       else if (type === 'transcribe') {
         await initialize(key);
         const texts = [];
-        for (const piece of chunkAudio(data.audio)) {
+        for (const piece of chunkAudio(data.audio, data.splitOnPauses)) {
           if (piece.length < 1600) continue;
           const {features, frames} = extractFeatures(piece);
           const input = new ort.Tensor('float32', features, [1, 64, frames]);

@@ -51,6 +51,15 @@ export const ROLE_REPLIES: Record<'ru' | 'en', Replies> = {
       default: 'Давай разберёмся по порядку. Что тебе уже известно?',
       thinking: 'Сейчас подберу пример.',
     },
+    englishTeacher: {
+      greeting: 'Привет! По-английски можно сказать «Hello!» А как ты представишься?',
+      who_are_you: 'Я {name}, твой учитель английского языка. Попробуй представиться по-английски: «My name is…»',
+      how_are_you: 'I’m great, thanks! Это значит «Отлично, спасибо!» А как ответишь ты?',
+      bye: 'See you soon! Это значит «До скорой встречи!»',
+      what_can_you_do: 'Помогу учить английские слова, разбираться в грамматике и тренировать разговорную речь.',
+      default: 'Попробуй рассказать о своём хобби по-английски. Начни с «I like…»',
+      thinking: 'Сейчас подберу пример на английском.',
+    },
     alien: {
       greeting: 'Земля, приём! Приветствую тебя с орбиты!',
       who_are_you: 'Я {name}, гость из далёкой галактики. Изучаю землян!',
@@ -106,6 +115,15 @@ export const ROLE_REPLIES: Record<'ru' | 'en', Replies> = {
       what_can_you_do: 'I can explain a tricky topic with an example and give you a practice exercise.',
       default: 'Let’s take it step by step. What do you know about it already?',
       thinking: 'Let me find a good example.',
+    },
+    englishTeacher: {
+      greeting: 'Hello! Let’s practice introductions. What’s your name?',
+      who_are_you: 'I’m {name}, your English teacher. Can you introduce yourself in English?',
+      how_are_you: 'I’m doing well, thanks! How are you feeling today?',
+      bye: 'See you soon! That’s a friendly way to say goodbye.',
+      what_can_you_do: 'I can help you learn new words, understand grammar and practice speaking English.',
+      default: 'Tell me about a hobby in English. Try starting with “I like…”',
+      thinking: 'Let me think of an example in English.',
     },
     alien: {
       greeting: 'Come in, Earth! Greetings from orbit!',

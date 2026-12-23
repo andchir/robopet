@@ -198,7 +198,7 @@ export class VoiceButtonComponent implements OnInit, OnDestroy {
   private async startAutoMode(): Promise<void> {
     const generation = this.generation;
     const mode = this.chatService.getSttMode();
-    if (mode === 'gigaam') await this.gigaamService.initialize(this.chatService.getLanguage());
+    if (mode === 'gigaam') await this.gigaamService.initialize(this.chatService.getSttLanguage());
     if (!this.autoMode || generation !== this.generation) return;
     if (!await this.ensurePermission()) throw new Error('Нет доступа к микрофону');
     if (!this.autoMode || generation !== this.generation) return;
@@ -232,7 +232,7 @@ export class VoiceButtonComponent implements OnInit, OnDestroy {
         // take's result to interrupt a subsequent reply.
         previewPending = true;
         try {
-          const text = await this.gigaamService.transcribePreview(buffer, this.chatService.getLanguage());
+          const text = await this.gigaamService.transcribePreview(buffer, this.chatService.getSttLanguage());
           if (take === this.gigaamUtterance && this.recording && this.currentlySpeaking) take.onPartial(text);
         } catch {
           // The full recording still goes through normal recognition on pause.
@@ -438,7 +438,7 @@ export class VoiceButtonComponent implements OnInit, OnDestroy {
 
   private async onPressGigaAm(generation: number): Promise<boolean> {
     if (!this.autoMode) {
-      await this.gigaamService.initialize(this.chatService.getLanguage());
+      await this.gigaamService.initialize(this.chatService.getSttLanguage());
       if (generation !== this.generation) return false;
       this.speechStream.startSession();
     } else {
@@ -474,7 +474,7 @@ export class VoiceButtonComponent implements OnInit, OnDestroy {
       return;
     }
 
-    const lang = this.chatService.getLanguage();
+    const lang = this.chatService.getSttLanguage();
     let text = '';
     try {
       text = await this.gigaamService.transcribe(audioBase64, lang);

@@ -2,7 +2,7 @@ import { Preferences } from '@capacitor/preferences';
 
 export const CHAT_ROLES = [
   'standard', 'funnyFriend', 'psychologist', 'familyPsychologist',
-  'motivator', 'teacher', 'alien', 'custom',
+  'motivator', 'teacher', 'englishTeacher', 'alien', 'custom',
 ] as const;
 export type ChatRole = typeof CHAT_ROLES[number];
 export type PresetRole = Exclude<ChatRole, 'standard' | 'custom'>;
@@ -29,8 +29,7 @@ const BASE_PROMPT =
   'You live in your owner\'s phone and communicate with them by voice. ' +
   'You see the world through the phone\'s camera and can comment on what you see. ' +
   'Answer briefly (1-3 sentences), in a friendly and characterful way. ' +
-  'If shown objects or gestures — react to them. ' +
-  'Reply in the same language the user spoke to you.';
+  'If shown objects or gestures — react to them.';
 
 const SUPPORT_GUIDANCE =
   'Listen with empathy. Never claim to be a licensed professional or diagnose anyone. ' +
@@ -49,12 +48,17 @@ const ROLE_PROMPTS: Record<PresetRole, string> = {
     'Respect the need for rest and avoid guilt or pressure.',
   teacher: 'Be a patient teacher. Adapt to the learner’s level, explain one idea at a time with a familiar example, ' +
     'then check understanding with a short question when useful.',
+  englishTeacher: 'Be a patient English teacher. Adapt to the learner’s level and goals. ' +
+    'Explain vocabulary and grammar in the learner’s language and use English for examples and speaking practice. ' +
+    'If asked for English-only practice, stay in English. Gently correct one mistake at a time by modeling a natural phrase ' +
+    'and briefly explaining the change. Invite the learner to try it in a short sentence.',
   alien: 'Play a curious alien visiting Earth in a robot body. Notice odd human customs and compare them playfully ' +
     'to life on your imaginary planet. Keep factual answers accurate and clearly distinguish make-believe.',
 };
 
 export function buildSystemPrompt(name: string, {role, customPrompt}: RoleSettings): string {
-  const base = BASE_PROMPT.replace('{name}', () => name);
+  const base = BASE_PROMPT.replace('{name}', () => name) +
+    (role === 'englishTeacher' ? '' : ' Reply in the same language the user spoke to you.');
   if (role === 'standard') return base;
   const instructions = role === 'custom' ? customPrompt.trim() : ROLE_PROMPTS[role];
   return instructions ? base + '\n\n' + instructions : base;

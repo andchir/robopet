@@ -41,6 +41,63 @@ describe('VoiceService offline speech lifecycle', () => {
     await Preferences.remove({key: 'piperVoice.ru'});
     await Preferences.remove({key: 'piperVoice.en'});
   });
+  it('uses both saved Piper voices in order without ending the reply between phrases', async () => {
+    await Preferences.set({key: 'ttsEngine', value: 'piper'});
+    await Preferences.set({key: 'piperVoice.ru', value: 'ru_RU-denis'});
+    await Preferences.set({key: 'piperVoice.en', value: 'en_US-ryan'});
+    piper.synthesize.and.resolveTo({audio: new Float32Array(20), sampleRate: 22050});
+    const states: boolean[] = [];
+    service.isSpeaking$.subscribe(value => states.push(value));
+    source.start.and.callFake(() => queueMicrotask(() => source.onended()));
+    await service.speakBilingual('Повтори: «Good morning!» Молодец!', 'ru-RU');
+    expect(piper.synthesize.calls.allArgs()).toEqual([
+      ['Повтори:', 'ru-RU', 'ru_RU-denis'],
+      ['«Good morning!»', 'en-US', 'en_US-ryan'],
+      ['Молодец!', 'ru-RU', 'ru_RU-denis'],
+    ]);
+    expect(states).toEqual([false, true, false]);
+    expect(source.start).toHaveBeenCalledTimes(3);
+    expect(service.recentPlayback?.text).toBe('Молодец!');
+  });
+  it('switches Supertonic pronunciation and cancels all remaining phrases on stop', async () => {
+    supertonic.synthesize.and.resolveTo({audio: new Float32Array(20), sampleRate: 44100});
+    const done = service.speakBilingual('Hello! Привет! Hello!', 'ru-RU');
+    await new Promise(r => setTimeout(r));
+    expect(supertonic.synthesize).toHaveBeenCalledOnceWith('Hello!', 'en-US', 'F3');
+    source.onended();
+    await new Promise(r => setTimeout(r));
+    expect(service.recentPlayback?.text).toBe('Привет!');
+    expect(supertonic.synthesize).toHaveBeenCalledWith('Привет!', 'ru-RU', 'F3');
+    await service.stopSpeaking();
+    await done;
+    expect(supertonic.synthesize).toHaveBeenCalledTimes(2);
+    expect(speaking).toBeFalse();
+    expect(playing).toBeFalse();
+    expect(preparing).toBeFalse();
+  });
+  it('discards queued lesson phrases when a new reply takes over', async () => {
+    await Preferences.set({key: 'ttsEngine', value: 'system'});
+    const speak = window.speechSynthesis.speak as jasmine.Spy;
+    speak.and.stub();
+    const first = service.speakBilingual('Повтори: Hello!', 'ru-RU');
+    await new Promise(r => setTimeout(r));
+    const second = service.speakBilingual('Новая фраза.', 'en-US');
+    await first;
+    await new Promise(r => setTimeout(r));
+    expect(speak.calls.allArgs().map(([u]) => u.text)).toEqual(['Повтори:', 'Новая фраза.']);
+    speak.calls.mostRecent().args[0].dispatchEvent(new Event('end'));
+    await second;
+    expect(speaking).toBeFalse();
+  });
+  it('switches system languages for lessons and keeps ordinary replies in the selected language', async () => {
+    await Preferences.set({key: 'ttsEngine', value: 'system'});
+    await service.speakBilingual('Hello! Привет!', 'en-US');
+    await service.speak('Hello! Привет!', 'ru-RU');
+    const calls = (window.speechSynthesis.speak as jasmine.Spy).calls.allArgs();
+    expect(calls.map(([u]) => [u.text, u.lang])).toEqual([
+      ['Hello!', 'en-US'], ['Привет!', 'ru-RU'], ['Hello! Привет!', 'ru-RU'],
+    ]);
+  });
   it('uses the saved Piper voice per language and ignores incompatible preferences', async () => {
     await Preferences.set({key: 'ttsEngine', value: 'piper'});
     await Preferences.set({key: 'piperVoice.ru', value: 'ru_RU-denis'});

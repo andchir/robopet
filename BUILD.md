@@ -43,6 +43,11 @@ The app supports three voice recognition modes, selectable in **Settings → Voi
 | `native` | `NativeSpeechService` (Web Speech API) | Yes | Uses `window.SpeechRecognition` inside the WebView — Android/Chrome routes audio to Google servers |
 | `capacitor` | `CapacitorSpeechService` | Usually yes | Uses Android `SpeechRecognizer` via the local `AutoSpeechPlugin` for both push-to-talk and Auto on the home screen. Offline support depends on the system recognition service and installed language packs. |
 
+The English teacher role uses GigaAM Multilingual for both languages in manual
+and Auto mode. It reuses the `en` model without changing the saved recognition
+mode or interface language. On final transcription, pauses of at least 400 ms
+separate phrases for independent decoding. Their text forms one chat message.
+
 ### Voice flow (GigaAM mode)
 
 1. User holds the mic button → `capacitor-voice-recorder` captures audio.

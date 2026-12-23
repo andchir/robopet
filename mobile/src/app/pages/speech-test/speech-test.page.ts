@@ -3,7 +3,8 @@ import { Preferences } from '@capacitor/preferences';
 import { PluginListenerHandle } from '@capacitor/core';
 import { SpeechRecognition } from '@capacitor-community/speech-recognition';
 import { TranslocoService } from '@jsverse/transloco';
-import { normalizeSttMode, ChatService, SttMode } from '../../services/chat.service';
+import { normalizeSttMode, recognitionForRole, ChatService, SttMode } from '../../services/chat.service';
+import { loadRoleSettings } from '../../services/chat-roles';
 import { CapacitorSpeechService } from '../../services/capacitor-speech.service';
 import { VoiceService } from '../../services/voice.service';
 import { GigaAmService } from '../../services/gigaam.service';
@@ -46,6 +47,7 @@ function toLangCode(bcp47: string): string {
 export class SpeechTestPage implements OnDestroy {
   sttMode: SttMode = 'gigaam';
   ttsLang = 'en-US';
+  private gigaamLanguage = 'en';
 
   isListening = false;
   isStarting = false;
@@ -106,10 +108,12 @@ export class SpeechTestPage implements OnDestroy {
 
   async ionViewWillEnter(): Promise<void> {
     const sttMode = normalizeSttMode((await Preferences.get({ key: 'sttMode' })).value);
-    if (sttMode) this.sttMode = sttMode;
-
     const lang = (await Preferences.get({ key: 'ttsLang' })).value;
-    if (lang) this.ttsLang = lang;
+    this.ttsLang = lang ?? 'en-US';
+    const {role} = await loadRoleSettings();
+    const recognition = recognitionForRole(role, sttMode, toLangCode(this.ttsLang));
+    this.sttMode = recognition.mode;
+    this.gigaamLanguage = recognition.language;
 
     if (this.sttMode === 'gigaam') {
       this.gigaamService.preload();
@@ -450,7 +454,8 @@ export class SpeechTestPage implements OnDestroy {
         if (session !== this.session) {this.stopNative(); await this.stopCapacitor(); return;}
         this.statusKey = '';
       }
-      this.log('started', {mode: this.modeLabel(this.sttMode), lang: this.ttsLang}, 'success');
+      const lang = this.sttMode === 'gigaam' && this.gigaamLanguage === 'multilingual' ? 'RU + EN' : this.ttsLang;
+      this.log('started', {mode: this.modeLabel(this.sttMode), lang}, 'success');
     } catch (err) {
       if (session !== this.session) return;
       this.isListening = false;
@@ -709,7 +714,7 @@ export class SpeechTestPage implements OnDestroy {
   // ── GigaAm (record then stream words) ────────────────────────────────────
 
   private async startGigaAm(session: number): Promise<void> {
-    await this.gigaamService.initialize(toLangCode(this.ttsLang));
+    await this.gigaamService.initialize(this.gigaamLanguage);
     if (session !== this.session) return;
     await this.voiceService.startRecording();
     if (session !== this.session) {
@@ -735,7 +740,7 @@ export class SpeechTestPage implements OnDestroy {
       }
       this.statusKey = 'speech-test.status-processing';
       this.log('transcribing', {}, 'info');
-      const text = await this.gigaamService.transcribe(audioBase64, toLangCode(this.ttsLang));
+      const text = await this.gigaamService.transcribe(audioBase64, this.gigaamLanguage);
       if (session !== this.session) return;
       this.statusKey = text.trim() ? '' : 'speech-test.status-no-speech';
       this.log(text.trim() ? 'transcript' : 'no-speech', text.trim() ? {text: text.trim()} : {}, text.trim() ? 'success' : 'warn');

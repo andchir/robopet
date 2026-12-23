@@ -4,6 +4,7 @@ import { IonicModule } from '@ionic/angular';
 import { TranslocoTestingModule } from '@jsverse/transloco';
 import { Preferences } from '@capacitor/preferences';
 import { ChatService } from '../services/chat.service';
+import { VoiceService } from '../services/voice.service';
 
 import { HomePage } from './home.page';
 
@@ -41,6 +42,23 @@ describe('HomePage', () => {
     } finally {
       await Preferences.remove({key: 'llmHistorySize'});
     }
+  });
+
+  it('switches bilingual playback on and off as the active role changes', async () => {
+    const chat = TestBed.inject(ChatService);
+    const voice = TestBed.inject(VoiceService);
+    const bilingual = spyOn(voice, 'speakBilingual').and.resolveTo();
+    const normal = spyOn(voice, 'speak').and.resolveTo();
+    await component.ngOnInit();
+    chat.setLanguage('ru');
+    chat.setRole({role: 'englishTeacher', customPrompt: ''});
+    chat.processMessage('Привет');
+    expect(bilingual).toHaveBeenCalledOnceWith(jasmine.stringContaining('Hello'), jasmine.any(String));
+    expect(normal).not.toHaveBeenCalled();
+    chat.setRole({role: 'teacher', customPrompt: ''});
+    chat.processMessage('Привет');
+    expect(normal).toHaveBeenCalledTimes(1);
+    expect(bilingual).toHaveBeenCalledTimes(1);
   });
 
   it('restores the saved role on startup', async () => {

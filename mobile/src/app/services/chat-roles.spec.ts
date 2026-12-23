@@ -30,6 +30,6 @@ describe('Robot roles', () => {
       expect(prompt.includes(customPrompt)).toBe(role === 'custom');
       prompts.add(prompt);
     }
-    expect(prompts.size).toBe(8);
+    expect(prompts.size).toBe(CHAT_ROLES.length);
   });
 });

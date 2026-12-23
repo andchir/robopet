@@ -22,6 +22,17 @@ test('mel spectrum localizes a 1 kHz sine', () => {
   const peak=energies.indexOf(Math.max(...energies));
   assert.ok(peak >= 20 && peak <= 24);
 });
+test('lesson phrases split across pauses without dropping samples or splitting ordinary turns', () => {
+  const audio = new Float32Array(16000 * 3);
+  audio.fill(0.1, 3200, 16000);
+  audio.fill(0.1, 24000, 44000);
+  audio.fill(0, 30000, 32000);
+  assert.equal(chunkAudio(audio).length, 1);
+  const parts = chunkAudio(audio, true);
+  assert.deepEqual(parts.map(p => p.length), [20000, 28000]);
+  assert.deepEqual(new Float32Array([...parts[0], ...parts[1]]), audio);
+  assert.equal(chunkAudio(new Float32Array(48000), true).length, 1);
+});
 test('long audio is split without loss and below 25 seconds', () => {
   const audio = new Float32Array(16000*65);
   const chunks=chunkAudio(audio);

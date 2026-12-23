@@ -49,8 +49,30 @@ export function extractFeatures(audio) {
   }
   return { features, frames };
 }
+// A long pause can separate a Russian question from an English example. Decode
+// the phrases independently so the first language does not bias the second.
+function splitPhrases(audio) {
+  const parts = [];
+  const frame = 320; // 20 ms at 16 kHz
+  let start = 0, lastSound = 0;
+  for (let at = 0; at + frame <= audio.length; at += frame) {
+    let energy = 0;
+    for (let i = at; i < at + frame; i++) energy += audio[i] ** 2;
+    if (energy < frame * 0.005 ** 2) continue;
+    if (lastSound && at - lastSound >= 6400) { // 400 ms
+      const cut = Math.floor((lastSound + at) / 2);
+      parts.push(audio.subarray(start, cut));
+      start = cut;
+    }
+    lastSound = at + frame;
+  }
+  parts.push(audio.subarray(start));
+  return parts;
+}
+
 // Cut near a quiet 100 ms window, with a hard limit below the model's 25 s.
-export function chunkAudio(audio) {
+export function chunkAudio(audio, splitOnPauses = false) {
+  if (splitOnPauses) return splitPhrases(audio).flatMap(part => chunkAudio(part));
   const chunks = [];
   let start = 0;
   while (start < audio.length) {

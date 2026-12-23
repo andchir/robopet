@@ -68,7 +68,13 @@
       </ion-select>
     </ion-item>
 
-    <ion-item>
+    <ion-item *ngIf="roleSettings.role === 'englishTeacher'">
+      <ion-label class="ion-text-wrap">
+        <h2>{{ 'settings.stt-mode' | transloco }}</h2>
+        <p>{{ 'settings.stt-english-teacher' | transloco }}</p>
+      </ion-label>
+    </ion-item>
+    <ion-item *ngIf="roleSettings.role !== 'englishTeacher'">
       <ion-select
         [label]="'settings.stt-mode' | transloco"
         labelPlacement="stacked"
@@ -81,7 +87,7 @@
     </ion-item>
   </ion-list>
   <div class="settings-actions">
-    <ion-button expand="block" fill="outline" (click)="gigaam.openModels(ttsLang)">
+    <ion-button expand="block" fill="outline" (click)="gigaam.openModels(recognition.language)">
       <ion-icon name="download-outline" slot="start"></ion-icon>
       {{ 'gigaam.manage' | transloco }}
     </ion-button>

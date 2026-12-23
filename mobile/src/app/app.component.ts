@@ -1,6 +1,7 @@
 import { PiperService } from './services/piper.service';
 import { SupertonicService } from './services/supertonic.service';
-import { normalizeSttMode } from './services/chat.service';
+import { normalizeSttMode, recognitionForRole } from './services/chat.service';
+import { loadRoleSettings } from './services/chat-roles';
 import { GigaAmService } from './services/gigaam.service';
 import { Component, OnInit } from '@angular/core';
 import { Capacitor } from '@capacitor/core';
@@ -38,6 +39,8 @@ export class AppComponent implements OnInit {
     const language = ttsLang ?? 'en-US';
     this.transloco.setActiveLang(language.split('-')[0].toLowerCase());
     const { value: mode } = await Preferences.get({ key: 'sttMode' });
-    if (normalizeSttMode(mode) === 'gigaam') await this.gigaam.checkLanguage(language);
+    const {role} = await loadRoleSettings();
+    const recognition = recognitionForRole(role, normalizeSttMode(mode), language);
+    if (recognition.mode === 'gigaam') await this.gigaam.checkLanguage(recognition.language);
   }
 }

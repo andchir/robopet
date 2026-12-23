@@ -32,7 +32,8 @@ describe('Voice button and auto conversation', () => {
       startRecordingFromStream: jasmine.createSpy(), stopRecordingFromStream: jasmine.createSpy().and.resolveTo('audio'),
       cancelStreamRecording: jasmine.createSpy(), stopSpeaking: jasmine.createSpy().and.resolveTo(),
     };
-    chat = {getSttMode: () => 'gigaam', getLanguage: () => 'ru', processMessage: jasmine.createSpy(), notifyInterrupted: jasmine.createSpy()};
+    chat = {getSttMode: () => 'gigaam', getLanguage: () => 'ru', getSttLanguage: () => 'ru',
+      processMessage: jasmine.createSpy(), notifyInterrupted: jasmine.createSpy()};
     gigaam = {isLoading$: of(false),isTranscribing$: of(false),isBusy$: of(false),initialize:jasmine.createSpy().and.resolveTo(),transcribePreview:jasmine.createSpy().and.resolveTo(''),transcribe:jasmine.createSpy().and.resolveTo('Привет')};
     vad = {start:jasmine.createSpy().and.resolveTo(),stop:jasmine.createSpy(),reset:jasmine.createSpy(),getStream:()=>({}),onSpeechEnd$:speechEnd,onSpeechStart$:speechStart,onSpeechPreview$:preview};
     stream = jasmine.createSpyObj<SpeechStreamService>('stream', ['startSession', 'feedCumulative']);
@@ -48,6 +49,29 @@ describe('Voice button and auto conversation', () => {
     void component.onAutoModeChange();
     flushMicrotasks();
   }
+
+  it('uses the multilingual model for manual and Auto lessons, including previews', async () => {
+    chat.getSttLanguage = () => 'multilingual';
+    gigaam.transcribe.and.resolveTo('как сказать good morning');
+    await component.onPress();
+    await component.onRelease();
+    expect(chat.processMessage).toHaveBeenCalledOnceWith('как сказать good morning');
+    component.autoMode = true;
+    await component.onAutoModeChange();
+    const sample = {} as AudioBuffer;
+    speaking.next(true);
+    preview.next(sample);
+    await flush();
+    expect(gigaam.transcribePreview).toHaveBeenCalledOnceWith(sample, 'multilingual');
+    speaking.next(false);
+    gigaam.transcribe.and.resolveTo('good morning');
+    speechEnd.next();
+    await flush();
+    expect(chat.processMessage.calls.allArgs()).toEqual([['как сказать good morning'], ['good morning']]);
+    expect(gigaam.initialize.calls.allArgs()).toEqual([['multilingual'], ['multilingual']]);
+    expect(gigaam.transcribe.calls.allArgs()).toEqual([['audio', 'multilingual'], ['audio', 'multilingual']]);
+    component.stopCapture();
+  });
 
   describe('Android SpeechRecognizer via Capacitor', () => {
     let plugin: any;

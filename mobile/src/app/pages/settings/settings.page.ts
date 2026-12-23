@@ -10,7 +10,7 @@ import { Preferences } from '@capacitor/preferences';
 import { firstValueFrom } from 'rxjs';
 import { ModalController, ToastController } from '@ionic/angular';
 import { TranslocoService } from '@jsverse/transloco';
-import { normalizeSttMode, ChatService, LlmSettings, SttMode } from '../../services/chat.service';
+import { normalizeSttMode, recognitionForRole, ChatService, LlmSettings, SttMode } from '../../services/chat.service';
 import { QrDisplayModalComponent } from './qr-display-modal.component';
 import { QrScannerModalComponent } from './qr-scanner-modal.component';
 
@@ -45,6 +45,9 @@ export class SettingsPage implements OnInit {
     return this.roleSettings.role === 'custom' && !this.roleSettings.customPrompt.trim();
   }
   sttMode: SttMode = 'gigaam';
+  get recognition() {
+    return recognitionForRole(this.roleSettings.role, this.sttMode, this.ttsLang);
+  }
   llmBaseUrl = 'https://api.openai.com/v1';
   llmApiKey = '';
   llmModelName = DEFAULT_LLM_MODEL;
@@ -92,7 +95,8 @@ export class SettingsPage implements OnInit {
   }
 
   async onSpeechLanguageChange(): Promise<void> {
-    if (this.sttMode === 'gigaam') await this.gigaam.checkLanguage(this.ttsLang);
+    const {mode, language} = this.recognition;
+    if (mode === 'gigaam') await this.gigaam.checkLanguage(language);
   }
 
   async previewVoice(): Promise<void> {

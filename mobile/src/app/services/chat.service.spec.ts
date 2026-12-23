@@ -41,6 +41,30 @@ describe('Chat API availability', () => {
     fetchSpy = spyOn(window, 'fetch');
   });
   afterEach(() => service.ngOnDestroy());
+  it('uses bilingual recognition only for English lessons and retains the original preferences', () => {
+    for (const mode of ['native', 'capacitor', 'gigaam'] as const) {
+      service.setSttMode(mode);
+      service.setRole({role: 'englishTeacher', customPrompt: ''});
+      expect(service.getSttMode()).toBe('gigaam');
+      expect(service.getSttLanguage()).toBe('multilingual');
+      expect(service.getLanguage()).toBe('ru');
+      service.setRole({role: 'teacher', customPrompt: ''});
+      expect(service.getSttMode()).toBe(mode);
+      expect(service.getSttLanguage()).toBe('ru');
+    }
+  });
+
+  it('understands local questions in either language during the same offline lesson', () => {
+    online.and.returnValue(false);
+    service.setRole({role: 'englishTeacher', customPrompt: ''});
+    service.processMessage('who are you');
+    service.processMessage('кто ты');
+    expect(responses[0].text).toContain('English teacher');
+    expect(responses[1].text).toContain('учитель английского');
+    expect(service.getLanguage()).toBe('ru');
+    expect(fetchSpy).not.toHaveBeenCalled();
+  });
+
   it('uses distinct localized preset introductions without an API call', () => {
     service.setRobotName('Sparky');
     for (const [lang, question] of [['ru', 'Кто ты?'], ['en', 'Who are you?']]) {
@@ -55,10 +79,21 @@ describe('Chat API availability', () => {
         expect(/[а-я]/i.test(answer)).toBe(lang === 'ru');
         answers.add(answer);
       }
-      expect(answers.size).toBe(7);
+      expect(answers.size).toBe(CHAT_ROLES.filter(role => role !== 'custom').length);
     }
     expect(fetchSpy).not.toHaveBeenCalled();
   });
+
+  it('allows English practice alongside explanations in the learner’s language', fakeAsync(() => {
+    fetchSpy.and.resolveTo({ok: true, json: async () => ({choices: [{message: {content: 'I like cats.'}}]})});
+    service.setRole({role: 'englishTeacher', customPrompt: ''});
+    service.processMessage('Как сказать «Я люблю кошек» по-английски?');
+    flushMicrotasks();
+    const prompt = JSON.parse(fetchSpy.calls.mostRecent().args[1].body).messages[0].content;
+    expect(prompt).toContain('English teacher');
+    expect(prompt).toContain('use English for examples');
+    expect(prompt).not.toContain('Reply in the same language');
+  }));
 
   it('sends even greetings with custom instructions and starts fresh when the role changes', fakeAsync(() => {
     fetchSpy.and.resolveTo({ok: true, json: async () => ({choices: [{message: {content: 'На связи!'}}]})});

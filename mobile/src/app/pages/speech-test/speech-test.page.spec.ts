@@ -74,6 +74,22 @@ describe('Speech test GigaAM recording lifecycle', () => {
     voice.stopRecording.and.rejectWith(new Error('recorder failed')); await page.toggle();
     expect(page.statusKey).toBe('speech-test.status-error'); expect(page.isProcessing).toBeFalse();
   });
+  it('tests the active lesson recognizer while keeping the interface language', async () => {
+    try {
+      await Preferences.set({key: 'ttsLang', value: 'ru-RU'});
+      await Preferences.set({key: 'robotRole', value: 'englishTeacher'});
+      await Preferences.set({key: 'sttMode', value: 'capacitor'});
+      await page.ionViewWillEnter();
+      expect(page.sttMode).toBe('gigaam');
+      expect(page.ttsLang).toBe('ru-RU');
+      await page.toggle();
+      await page.toggle();
+      expect(gigaam.initialize).toHaveBeenCalledWith('multilingual');
+      expect(gigaam.transcribe).toHaveBeenCalledWith('audio', 'multilingual');
+    } finally {
+      for (const key of ['ttsLang', 'robotRole', 'sttMode']) await Preferences.remove({key});
+    }
+  });
   it('reloads language when returning to the cached Ionic page', async () => {
     await Preferences.set({key: 'ttsLang', value: 'ru-RU'});
     await page.ionViewWillEnter(); expect(page.ttsLang).toBe('ru-RU');

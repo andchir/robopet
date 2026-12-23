@@ -4,12 +4,13 @@ import { Preferences } from '@capacitor/preferences';
 import { IonicModule, ToastController } from '@ionic/angular';
 import { TranslocoService, TranslocoTestingModule } from '@jsverse/transloco';
 import { ChatService } from '../../services/chat.service';
-import { loadRoleSettings } from '../../services/chat-roles';
+import { CHAT_ROLES, loadRoleSettings } from '../../services/chat-roles';
 import { GigaAmService } from '../../services/gigaam.service';
 import { SettingsPage } from './settings.page';
 
 describe('Settings page', () => {
   afterEach(async () => {
+    await Preferences.remove({key: 'sttMode'});
     await Preferences.remove({key: 'robotRole'});
     await Preferences.remove({key: 'customRolePrompt'});
     await Preferences.remove({key: 'llmHistorySize'});
@@ -55,6 +56,22 @@ describe('Settings page', () => {
     expect(page.llmHistorySize).toBe(12);
   });
 
+  it('checks the bilingual model on save without overwriting the selected speech mode', async () => {
+    const fixture = TestBed.createComponent(SettingsPage);
+    const page = fixture.componentInstance;
+    const check = spyOn(page.gigaam, 'checkLanguage').and.resolveTo(true);
+    await page.ngOnInit();
+    page.sttMode = 'native';
+    page.roleSettings.role = 'englishTeacher';
+    await page.save();
+    expect(check).toHaveBeenCalledOnceWith('multilingual');
+    expect((await Preferences.get({key: 'sttMode'})).value).toBe('native');
+    expect(TestBed.inject(ChatService).getSttMode()).toBe('gigaam');
+    page.roleSettings.role = 'standard';
+    await page.save();
+    expect(TestBed.inject(ChatService).getSttMode()).toBe('native');
+  });
+
   it('shows all roles and saves only a nonempty custom prompt', async () => {
     const fixture = TestBed.createComponent(SettingsPage);
     const page = fixture.componentInstance;
@@ -65,11 +82,13 @@ describe('Settings page', () => {
     const root: HTMLElement = fixture.nativeElement;
     const selector = root.querySelector<HTMLIonSelectElement>('ion-select[interface="popover"]')!;
     const save = root.querySelector<HTMLIonButtonElement>('ion-button[color="success"]')!;
-    expect(selector.querySelectorAll('ion-select-option').length).toBe(8);
+    expect(selector.querySelectorAll('ion-select-option').length).toBe(CHAT_ROLES.length);
     expect(selector.textContent).toContain('Family psychologist');
+    expect(selector.textContent).toContain('English teacher');
     TestBed.inject(TranslocoService).setActiveLang('ru');
     fixture.detectChanges();
     expect(selector.textContent).toContain('Семейный психолог');
+    expect(selector.textContent).toContain('Учитель английского языка');
     expect(root.querySelector('ion-textarea')).toBeNull();
 
     selector.value = 'custom';

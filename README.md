@@ -122,9 +122,24 @@ and EN/F1 with networking disabled. Android hardware still needs device validati
 ### Robot roles
 
 Choose **Settings → Robot role** and press **Save**. Standard, Funny friend,
-Psychologist, Family psychologist, Motivator, Teacher and Alien have their own
+Psychologist, Family psychologist, Motivator, Teacher, English teacher and Alien have their own
 local replies in English and Russian. Changing the active role or its instructions
 starts a new conversation.
+
+**English teacher** uses English for examples and speaking practice, explains
+grammar in the learner’s language and gently corrects one mistake at a time.
+Ask for English-only practice to keep the conversation in English.
+
+Speak Russian or English in the same lesson, using either the microphone button
+or Auto. This role uses GigaAM Multilingual locally, even if you normally use
+another recognizer. Download the model once (about 225 MB) if prompted.
+An installed English GigaAM model already covers both languages. A brief pause
+between languages helps recognition. Switching roles restores your usual mode.
+
+The robot switches pronunciation within a reply, reading Latin text in English
+and Cyrillic text in Russian. Piper uses the saved voice for each language,
+so download both voices. Supertonic keeps the selected voice style across
+languages. System speech requires both languages on the device.
 
 For **Custom role**, describe how the robot should speak and behave. The app
 remembers the description on the device even when you switch to a preset.
