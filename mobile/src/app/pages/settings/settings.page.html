@@ -159,11 +159,25 @@
           [placeholder]="defaultLlmModel">
         </ion-input>
       </ion-item>
+
+      <ion-item>
+        <ion-input
+          [label]="'settings.llm-history-size' | transloco"
+          labelPlacement="stacked"
+          type="number"
+          inputmode="numeric"
+          min="1"
+          step="1"
+          required
+          [helperText]="(invalidHistorySize ? 'settings.llm-history-error' : 'settings.llm-history-hint') | transloco"
+          [(ngModel)]="llmHistorySize">
+        </ion-input>
+      </ion-item>
     </ion-list>
   </section>
 
   <div class="settings-actions">
-    <ion-button expand="block" color="success" [disabled]="missingRolePrompt" (click)="save()">
+    <ion-button expand="block" color="success" [disabled]="missingRolePrompt || invalidHistorySize" (click)="save()">
       <ion-icon name="checkmark-outline" slot="start"></ion-icon>
       {{ 'settings.save' | transloco }}
     </ion-button>

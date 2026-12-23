@@ -116,6 +116,38 @@ describe('Chat API availability', () => {
     service.processMessage('Привет расскажи мне про звезды'); flushMicrotasks();
     expect(fetchSpy).toHaveBeenCalledTimes(1); expect(responses[responses.length - 1]?.text).toBe('API answer');
   }));
+  it('sends the last 30 messages by default and applies a smaller limit immediately', fakeAsync(() => {
+    fetchSpy.and.resolveTo({ok: true, json: async () => ({choices: [{message: {content: 'Ответ'}}]})});
+    const messages = () => JSON.parse(fetchSpy.calls.mostRecent().args[1].body).messages;
+    for (let i = 1; i <= 16; i++) {
+      service.processMessage('Вопрос ' + i);
+      flushMicrotasks();
+    }
+    expect(messages().length).toBe(31);
+    expect(messages()[0].role).toBe('system');
+    expect(messages()[1]).toEqual({role: 'assistant', content: 'Ответ'});
+    expect(messages()[2]).toEqual({role: 'user', content: 'Вопрос 2'});
+    expect(messages()[30]).toEqual({role: 'user', content: 'Вопрос 16'});
+
+    service.setLlmSettings({...settings, historySize: 3});
+    service.processMessage('Следующий вопрос');
+    flushMicrotasks();
+    expect(messages()).toEqual([
+      jasmine.objectContaining({role: 'system'}),
+      {role: 'user', content: 'Вопрос 16'},
+      {role: 'assistant', content: 'Ответ'},
+      {role: 'user', content: 'Следующий вопрос'},
+    ]);
+
+    service.setLlmSettings({...settings, historySize: 1});
+    service.processMessage('Новый вопрос');
+    flushMicrotasks();
+    expect(messages()).toEqual([
+      jasmine.objectContaining({role: 'system'}),
+      {role: 'user', content: 'Новый вопрос'},
+    ]);
+  }));
+
   it('uses the supported low-latency request parameters for Luna', fakeAsync(() => {
     service.setLlmSettings({...settings, modelName: 'gpt-6-luna'});
     fetchSpy.and.resolveTo({ok: true, json: () => Promise.resolve({choices: [{message: {content: 'Ответ'}}]})});

@@ -1,6 +1,16 @@
 import { Preferences } from '@capacitor/preferences';
 
 export const DEFAULT_LLM_MODEL = 'gpt-6-luna';
+export const DEFAULT_HISTORY_SIZE = 30;
+
+export function isValidHistorySize(size: number): boolean {
+  return Number.isSafeInteger(size) && size >= 1;
+}
+
+export async function loadHistorySize(): Promise<number> {
+  const size = Number((await Preferences.get({key: 'llmHistorySize'})).value);
+  return isValidHistorySize(size) ? size : DEFAULT_HISTORY_SIZE;
+}
 
 /** Upgrade the former OpenAI default once; preserve custom providers and later choices. */
 export async function loadLlmModel(baseUrl: string, saved: string | null): Promise<string> {

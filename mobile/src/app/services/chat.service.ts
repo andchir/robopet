@@ -1,4 +1,4 @@
-import { DEFAULT_LLM_MODEL } from './llm-defaults';
+import { DEFAULT_HISTORY_SIZE, DEFAULT_LLM_MODEL, isValidHistorySize } from './llm-defaults';
 import { Injectable, OnDestroy } from '@angular/core';
 import { Observable, Subject } from 'rxjs';
 import { Emotion, RobotResponse } from '../models/types';
@@ -220,6 +220,7 @@ export interface LlmSettings {
   baseUrl: string;
   apiKey: string;
   modelName: string;
+  historySize?: number;
 }
 
 export interface ChatMessage {
@@ -227,15 +228,15 @@ export interface ChatMessage {
   content: string;
 }
 
-const MAX_HISTORY = 20;
-
 @Injectable({ providedIn: 'root' })
 export class ChatService implements OnDestroy {
   private language = 'en';
   private robotName = 'RoboPet';
   private roleSettings: RoleSettings = {role: 'standard', customPrompt: ''};
   private sttMode: SttMode = 'gigaam';
-  private llmSettings: LlmSettings = { baseUrl: '', apiKey: '', modelName: '' };
+  private llmSettings: Required<LlmSettings> = {
+    baseUrl: '', apiKey: '', modelName: '', historySize: DEFAULT_HISTORY_SIZE,
+  };
   private readonly response$ = new Subject<RobotResponse>();
   private history: ChatMessage[] = [];
   private apiUnavailable: 'connection' | 'configuration' | null = null;
@@ -301,7 +302,9 @@ export class ChatService implements OnDestroy {
     this.llmAbortController?.abort();
     this.llmAbortController = null;
     this.isInLlmCycle = false;
-    this.llmSettings = { ...settings };
+    const size = settings.historySize ?? DEFAULT_HISTORY_SIZE;
+    this.llmSettings = {...settings, historySize: isValidHistorySize(size) ? size : DEFAULT_HISTORY_SIZE};
+    this.trimHistory();
     // Saving API settings is also an explicit retry after an unavailable endpoint.
     this.apiUnavailable = null;
   }
@@ -330,9 +333,13 @@ export class ChatService implements OnDestroy {
 
   private addToHistory(message: ChatMessage): void {
     this.history.push(message);
-    if (this.history.length > MAX_HISTORY) {
-      this.history = this.history.slice(this.history.length - MAX_HISTORY);
-    }
+    this.trimHistory();
+  }
+
+  // The current user message counts toward the limit. The system prompt is separate.
+  private trimHistory(): void {
+    const {historySize} = this.llmSettings;
+    if (this.history.length > historySize) this.history = this.history.slice(-historySize);
   }
 
   private isLlmConfigured(): boolean {

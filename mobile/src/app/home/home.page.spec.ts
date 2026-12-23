@@ -30,6 +30,19 @@ describe('HomePage', () => {
     expect(component).toBeTruthy();
   });
 
+  it('restores the API history size on startup and defaults to 30 for invalid settings', async () => {
+    const setSettings = spyOn(TestBed.inject(ChatService), 'setLlmSettings').and.callThrough();
+    try {
+      for (const value of ['45', 'invalid']) {
+        await Preferences.set({key: 'llmHistorySize', value});
+        await component.ngOnInit();
+        expect(setSettings.calls.mostRecent().args[0].historySize).toBe(value === '45' ? 45 : 30);
+      }
+    } finally {
+      await Preferences.remove({key: 'llmHistorySize'});
+    }
+  });
+
   it('restores the saved role on startup', async () => {
     await Preferences.set({key: 'robotRole', value: 'teacher'});
     try {

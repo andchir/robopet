@@ -44,6 +44,12 @@ and enter the API base URL, API key, and model. These settings are saved on the 
 and used directly by the frontend. Backend `.env` settings do not configure API access;
 the optional backend provides local keyword-based replies and needs no API key.
 
+**History size** limits how many recent messages the app sends to the API.
+The default is 30, counting each user message and assistant reply separately,
+including the current question. The system prompt is always sent separately.
+Set the limit to 1 to omit previous messages. Saving a smaller limit discards
+older messages from the current conversation.
+
 To run on a physical device:
 
 ```bash

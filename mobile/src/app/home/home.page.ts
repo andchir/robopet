@@ -1,4 +1,4 @@
-import { loadLlmModel } from '../services/llm-defaults';
+import { loadHistorySize, loadLlmModel } from '../services/llm-defaults';
 import { loadRoleSettings } from '../services/chat-roles';
 import { VoiceButtonComponent } from '../components/voice-button/voice-button.component';
 import { Component, OnDestroy, OnInit, ViewChild } from '@angular/core';
@@ -59,6 +59,7 @@ export class HomePage implements OnInit, OnDestroy {
       baseUrl: llmBaseUrl,
       apiKey: llmApiKey,
       modelName: llmModelName,
+      historySize: await loadHistorySize(),
     };
     this.chatService.setLlmSettings(llmSettings);
 

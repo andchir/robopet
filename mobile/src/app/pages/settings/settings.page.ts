@@ -1,6 +1,6 @@
 import { PiperService } from '../../services/piper.service';
 import { PIPER_VOICES, piperLanguage, piperVoice, savedPiperVoice } from '../../services/piper-voices';
-import { DEFAULT_LLM_MODEL, loadLlmModel } from '../../services/llm-defaults';
+import { DEFAULT_HISTORY_SIZE, DEFAULT_LLM_MODEL, isValidHistorySize, loadHistorySize, loadLlmModel } from '../../services/llm-defaults';
 import { CHAT_ROLES, loadRoleSettings, RoleSettings, saveRoleSettings } from '../../services/chat-roles';
 import { SupertonicService } from '../../services/supertonic.service';
 import { VoiceService } from '../../services/voice.service';
@@ -48,6 +48,10 @@ export class SettingsPage implements OnInit {
   llmBaseUrl = 'https://api.openai.com/v1';
   llmApiKey = '';
   llmModelName = DEFAULT_LLM_MODEL;
+  llmHistorySize = DEFAULT_HISTORY_SIZE;
+  get invalidHistorySize(): boolean {
+    return !isValidHistorySize(this.llmHistorySize);
+  }
   readonly defaultLlmModel = DEFAULT_LLM_MODEL;
   deviceId = '';
 
@@ -74,6 +78,7 @@ export class SettingsPage implements OnInit {
     const llmBaseUrl = await Preferences.get({ key: 'llmBaseUrl' });
     const llmApiKey = await Preferences.get({ key: 'llmApiKey' });
     const llmModelName = await Preferences.get({ key: 'llmModelName' });
+    this.llmHistorySize = await loadHistorySize();
     const deviceId = await Preferences.get({ key: 'deviceId' });
 
     if (camera.value) this.cameraPosition = camera.value as 'front' | 'rear';
@@ -103,7 +108,7 @@ export class SettingsPage implements OnInit {
   ionViewWillLeave(): void {if (this.previewing) void this.voice.stopSpeaking();}
 
   async save(): Promise<void> {
-    if (this.missingRolePrompt) return;
+    if (this.missingRolePrompt || this.invalidHistorySize) return;
     await this.voice.stopSpeaking();
     await Preferences.set({key: 'ttsEngine', value: this.ttsEngine});
     await Preferences.set({key: 'ttsVoice', value: this.ttsVoice});
@@ -118,6 +123,7 @@ export class SettingsPage implements OnInit {
     await Preferences.set({ key: 'llmBaseUrl', value: this.llmBaseUrl });
     await Preferences.set({ key: 'llmApiKey', value: this.llmApiKey });
     await Preferences.set({ key: 'llmModelName', value: this.llmModelName });
+    await Preferences.set({key: 'llmHistorySize', value: String(this.llmHistorySize)});
 
     const langCode = toLangCode(this.ttsLang);
     this.transloco.setActiveLang(langCode);
@@ -131,6 +137,7 @@ export class SettingsPage implements OnInit {
       baseUrl: this.llmBaseUrl,
       apiKey: this.llmApiKey,
       modelName: this.llmModelName,
+      historySize: this.llmHistorySize,
     };
     this.chatService.setLlmSettings(llmSettings);
 
