@@ -7,13 +7,8 @@ import { normalizeSttMode, ChatService, SttMode } from '../../services/chat.serv
 import { CapacitorSpeechService } from '../../services/capacitor-speech.service';
 import { VoiceService } from '../../services/voice.service';
 import { GigaAmService } from '../../services/gigaam.service';
-
-interface SpeechWord {
-  id: number;
-  text: string;
-  rotation: number;
-  hue: number;
-}
+import { reviseTranscript, SpeechWord } from '../../components/speech-words/transcript';
+import { webSpeechText } from '../../services/native-speech.service';
 
 type LogSeverity = 'info' | 'success' | 'warn' | 'error';
 
@@ -75,7 +70,7 @@ export class SpeechTestPage implements OnDestroy {
 
   private nextWordId = 0;
   private nextLogId = 0;
-  private spokenCount = 0;
+  private utteranceOffset = 0;
   private permissionGranted = false;
   private idleTimer: ReturnType<typeof setTimeout> | null = null;
   /** Serializes word arrivals + idle commits so dip / FLIP animations don't race. */
@@ -84,7 +79,6 @@ export class SpeechTestPage implements OnDestroy {
   // Native (Web Speech API) state
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   private recognition: any = null;
-  private nativeFinalText = '';
   /**
    * Resolves when the current Web Speech session fires `onend`. We always
    * await this before starting a new session — Android's WebView raises an
@@ -295,7 +289,7 @@ export class SpeechTestPage implements OnDestroy {
           {
             duration: DROP_DIP_MS,
             easing: 'cubic-bezier(0.55, 0.06, 0.68, 0.19)',
-            fill: 'forwards',
+            fill: 'none',
           },
         ).finished;
       } catch {
@@ -404,7 +398,7 @@ export class SpeechTestPage implements OnDestroy {
     this.commitChain = Promise.resolve();
     this.currentWord = null;
     this.transcript = [];
-    this.spokenCount = 0;
+    this.utteranceOffset = 0;
     this.nextWordId = 0;
   }
 
@@ -507,10 +501,7 @@ export class SpeechTestPage implements OnDestroy {
     rec.interimResults = true;
     rec.maxAlternatives = 1;
 
-    // Each session emits its own transcript starting from word 0; wipe the
-    // accumulator so emitNewWordsFrom() doesn't skip leading words.
-    this.nativeFinalText = '';
-    this.spokenCount = 0;
+    this.beginUtterance();
     this.recognition = rec;
 
     let resolveSessionEnd!: () => void;
@@ -522,19 +513,8 @@ export class SpeechTestPage implements OnDestroy {
 
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     rec.onresult = (event: any) => {
-      let interim = '';
-      for (let i = event.resultIndex; i < event.results.length; i++) {
-        const transcript = event.results[i][0].transcript as string;
-        if (event.results[i].isFinal) {
-          this.nativeFinalText += transcript + ' ';
-        } else {
-          interim += transcript + ' ';
-        }
-      }
-      const combined = (this.nativeFinalText + interim).trim();
-      // The browser fires this outside Angular's NgZone — wrap so isListening
-      // and word-stage mutations propagate to the template.
-      this.zone.run(() => this.emitNewWordsFrom(combined));
+      if (this.recognition !== rec) return;
+      this.zone.run(() => this.showUtterance(webSpeechText(event.results).cumulative));
     };
 
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -597,16 +577,26 @@ export class SpeechTestPage implements OnDestroy {
     }
   }
 
-  /**
-   * Append any words present in {@param transcript} that haven't been emitted
-   * yet. Streams them out one-by-one so each triggers its own animation.
-   */
-  private emitNewWordsFrom(transcript: string): void {
-    const words = transcript.split(/\s+/).filter(Boolean);
-    while (this.spokenCount < words.length) {
-      this.addWord(words[this.spokenCount]);
-      this.spokenCount++;
-    }
+  private beginUtterance(): void {
+    this.utteranceOffset = this.transcript.length + (this.currentWord ? 1 : 0);
+  }
+
+  private showUtterance(text: string): void {
+    const previous = this.currentWord ? [...this.transcript, this.currentWord] : this.transcript;
+    const updated = reviseTranscript(previous, text.split(/\s+/).filter(Boolean), word => {
+      this.log('word', {text: word}, 'success');
+      return {
+        id: ++this.nextWordId, text: word,
+        rotation: this.randomBetween(-5, 5), hue: this.randomBetween(200, 340),
+      };
+    }, this.utteranceOffset);
+    if (!updated) return;
+    this.clearIdleTimer();
+    this.currentWord = updated.pop() ?? null;
+    this.transcript = updated;
+    this.cd.detectChanges();
+    this.scrollTranscriptToEnd();
+    if (this.currentWord) this.scheduleIdleCommit();
   }
 
   // ── Capacitor SpeechRecognition (with partial results) ────────────────────
@@ -631,7 +621,7 @@ export class SpeechTestPage implements OnDestroy {
         const transcript = data.matches?.[0] ?? '';
         if (!transcript) return;
         // Plugin invokes listeners outside Angular's NgZone.
-        this.zone.run(() => this.emitNewWordsFrom(transcript));
+        this.zone.run(() => this.showUtterance(transcript));
       },
     );
 
@@ -659,9 +649,7 @@ export class SpeechTestPage implements OnDestroy {
 
   /** Issue the actual `SpeechRecognition.start({...})` call. */
   private async startCapacitorSession(): Promise<void> {
-    // New session emits its transcript starting from word 0 — reset counters
-    // so emitNewWordsFrom() doesn't skip the first words.
-    this.spokenCount = 0;
+    this.beginUtterance();
     this.capacitorActive = true;
 
     // With partialResults=true the plugin resolves this promise immediately

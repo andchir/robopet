@@ -6,26 +6,38 @@ import { Capacitor } from '@capacitor/core';
 import { Injectable } from '@angular/core';
 import { VoiceRecorder } from 'capacitor-voice-recorder';
 import { TextToSpeech } from '@capacitor-community/text-to-speech';
-import { BehaviorSubject, Observable, Subject } from 'rxjs';
+import { BehaviorSubject, Observable } from 'rxjs';
 
 @Injectable({ providedIn: 'root' })
 export class VoiceService {
   private readonly preparing$ = new BehaviorSubject<boolean>(false);
   readonly isPreparing$ = this.preparing$.asObservable();
-  /** The response is active (including synthesis); used to pause auto capture. */
+  /** The response is active, including synthesis. */
   private readonly speaking$ = new BehaviorSubject<boolean>(false);
   private readonly playing$ = new BehaviorSubject<boolean>(false);
   /** Only actual playback should animate the character's mouth. */
   readonly isPlaying$ = this.playing$.asObservable();
   private readonly recording$ = new BehaviorSubject<boolean>(false);
-  private readonly ttsStart$ = new Subject<void>();
+  private playback?: {text: string; started: number; ended?: number};
   private speakGeneration = 0;
   private audioContext?: AudioContext;
   private source?: AudioBufferSourceNode;
   private finishPlayback?: () => void;
   constructor(private supertonic: SupertonicService, private piper: PiperService) {}
-  private stopPlayback(): void {
+
+  /** Keep a short echo tail for speech callbacks delayed by the recognizer. */
+  get recentPlayback() {
+    const playback = this.playback;
+    return playback?.ended !== undefined && Date.now() - playback.ended > 350 ? undefined : playback;
+  }
+
+  private endPlayback(): void {
+    if (this.playback && this.playback.ended === undefined) this.playback.ended = Date.now();
     this.playing$.next(false);
+  }
+
+  private stopPlayback(): void {
+    this.endPlayback();
     this.source?.stop(); this.source = undefined;
     this.finishPlayback?.(); this.finishPlayback = undefined;
   }
@@ -36,11 +48,6 @@ export class VoiceService {
 
   get isSpeaking$(): Observable<boolean> {
     return this.speaking$.asObservable();
-  }
-
-  /** Fires every time speak() is called, even if already speaking. */
-  get onTtsStart$(): Observable<void> {
-    return this.ttsStart$.asObservable();
   }
 
   get isRecording$(): Observable<boolean> {
@@ -80,7 +87,6 @@ export class VoiceService {
     this.stopPlayback();
     this.supertonic.cancelSynthesis();
     this.piper.cancelSynthesis();
-    this.ttsStart$.next();
     this.speaking$.next(true);
     this.preparing$.next(true);
     try {
@@ -112,6 +118,7 @@ export class VoiceService {
           this.finishPlayback = resolve;
           source.onended = () => {source.disconnect(); resolve();};
           source.start();
+          this.playback = {text, started: Date.now()};
           this.preparing$.next(false);
           this.playing$.next(true);
         });
@@ -119,7 +126,13 @@ export class VoiceService {
     } catch (error) {
       if ((error as Error).message !== 'CANCELLED') console.error('[Voice] TTS error', error);
     } finally {
-      if (generation === this.speakGeneration) {this.playing$.next(false); this.preparing$.next(false); this.source = undefined; this.finishPlayback = undefined; this.speaking$.next(false);}
+      if (generation === this.speakGeneration) {
+        this.endPlayback();
+        this.preparing$.next(false);
+        this.source = undefined;
+        this.finishPlayback = undefined;
+        this.speaking$.next(false);
+      }
     }
   }
 
@@ -135,7 +148,10 @@ export class VoiceService {
         const utterance = new SpeechSynthesisUtterance(text);
         utterance.lang = lang;
         utterance.rate = 1;
-        utterance.onstart = started;
+        utterance.onstart = () => {
+          if (generation === this.speakGeneration) this.playback = {text, started: Date.now()};
+          started();
+        };
         utterance.onend = () => resolve();
         utterance.onerror = event => reject(new Error(event.error));
         this.finishPlayback = resolve;
@@ -147,6 +163,8 @@ export class VoiceService {
     const listener = await TextToSpeech.addListener('onRangeStart', started);
     try {
       if (generation !== this.speakGeneration) return;
+      // Some engines never send onRangeStart. Guard against their echo too.
+      this.playback = {text, started: Date.now()};
       await TextToSpeech.speak({text, lang, rate: 1.0});
     } finally {
       await listener.remove();

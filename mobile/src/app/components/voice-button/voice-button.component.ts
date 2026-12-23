@@ -1,6 +1,7 @@
 import { Component, HostListener, OnDestroy, OnInit } from '@angular/core';
 import { Preferences } from '@capacitor/preferences';
-import { Observable, Subscription, combineLatest, distinctUntilChanged, map } from 'rxjs';
+import { Observable, Subscription, combineLatest, map } from 'rxjs';
+import { AutoUtterance } from '../../services/auto-utterance';
 import { VoiceService } from '../../services/voice.service';
 import { normalizeSttMode, ChatService } from '../../services/chat.service';
 import { GigaAmService } from '../../services/gigaam.service';
@@ -92,6 +93,7 @@ export class VoiceButtonComponent implements OnInit, OnDestroy {
   private autoModeSubs: Subscription[] = [];
   private speakingSub: Subscription | null = null;
   private currentlySpeaking = false;
+  private gigaamUtterance?: AutoUtterance;
   /** Guard: prevents concurrent speech-end processing in auto mode. */
   private isProcessingAutoSpeech = false;
   /** Tracks the running onPress() so onRelease() can wait for it to finish. */
@@ -210,84 +212,68 @@ export class VoiceButtonComponent implements OnInit, OnDestroy {
       if (!available) {
         throw new Error('Распознавание речи недоступно на этом устройстве');
       }
-      this.autoModeSubs.push(this.voiceService.isSpeaking$.pipe(distinctUntilChanged()).subscribe(speaking => {
-        if (speaking) this.discardActiveStt();
-        else void this.listenAutoUtterances(mode, this.generation);
-      }));
+      void this.listenAutoUtterances(mode, generation);
       return;
     }
 
     await this.vadService.start();
     if (!this.autoMode || generation !== this.generation) { this.vadService.stop(); return; }
 
-    // Discard STT on every new TTS utterance, even if isSpeaking$ was already
-    // true (e.g. thinking phrase immediately followed by LLM response).
-    const ttsStartSub = this.voiceService.onTtsStart$.subscribe(() => {
-      console.log('[AutoMode] TTS started — discarding STT');
-      this.discardActiveStt();
-    });
-
-    // When robot finishes speaking, restart STT so the very first syllable of
-    // the next user utterance is captured.
-    let prevSpeaking = this.currentlySpeaking;
-    const speakingTransitionSub = this.voiceService.isSpeaking$.subscribe(async (speaking) => {
-      if (prevSpeaking && !speaking && this.autoMode) {
-        console.log('[AutoMode] Robot stopped speaking — restarting STT');
-        this.vadService.reset();
-        if (!this.isProcessingAutoSpeech) await this.onPress();
-      }
-      prevSpeaking = speaking;
-    });
-
-    const speechEndSub = this.vadService.onSpeechEnd$.subscribe(async () => {
-      console.log(`[AutoMode] onSpeechEnd$, currentlySpeaking=${this.currentlySpeaking}`);
-      if (this.currentlySpeaking) {
-        console.log('[AutoMode] Robot is speaking — ignoring');
-        return;
-      }
-      if (this.isProcessingAutoSpeech) {
-        console.log('[AutoMode] Already processing — skipping');
-        return;
-      }
-      const transition = this.autoTransition;
-      this.isProcessingAutoSpeech = true;
-      try {
-        console.log('[AutoMode] Stopping STT and processing…');
-        await this.onRelease();
-        if (transition === this.autoTransition && this.autoMode && !this.currentlySpeaking) {
-          console.log('[AutoMode] Restarting STT for next utterance…');
-          await this.onPress();
+    // Record continuously across playback on the same echo-cancelled VAD
+    // stream. Opening a recorder at speech-start would lose the first 280 ms.
+    this.autoModeSubs.push(
+      this.vadService.onSpeechStart$.subscribe(() => {
+        this.gigaamUtterance?.onSpeechStart(false);
+      }),
+      this.vadService.onSpeechEnd$.subscribe(async () => {
+        if (this.isProcessingAutoSpeech || !this.recording) return;
+        this.isProcessingAutoSpeech = true;
+        try {
+          await this.onRelease();
+          if (this.autoMode && generation === this.generation) await this.startAutoRecording(generation);
+        } finally {
+          if (generation === this.generation) this.isProcessingAutoSpeech = false;
         }
-      } finally {
-        if (transition === this.autoTransition) this.isProcessingAutoSpeech = false;
-      }
-    });
+      }),
+    );
+    await this.startAutoRecording(generation);
+  }
 
-    this.autoModeSubs.push(ttsStartSub, speakingTransitionSub, speechEndSub);
-    if (!this.currentlySpeaking) await this.onPress();
-    console.log('[AutoMode] Subscriptions set up, autoMode is active');
+  private async startAutoRecording(generation: number): Promise<void> {
+    await this.onPress();
+    if (generation === this.generation && !this.recording && this.voiceError) this.stopCapture();
+  }
+
+  private autoUtterance(generation: number): AutoUtterance {
+    return new AutoUtterance(this.voiceService, this.speechStream, () => {
+      // Cancel a pending online reply even in the gap after the thinking phrase.
+      this.chatService.notifyInterrupted();
+      if (this.currentlySpeaking) void this.voiceService.stopSpeaking();
+    }, () => this.autoMode && generation === this.generation);
   }
 
   private async listenAutoUtterances(mode: 'native' | 'capacitor', generation: number): Promise<void> {
     const language = this.chatService.getLanguage() === 'ru' ? 'ru-RU' : 'en-US';
-    const active = () => this.autoMode && generation === this.generation && !this.currentlySpeaking;
+    const active = () => this.autoMode && generation === this.generation;
     let retriedCapture = false;
     await this.stopping;
     while (active()) {
+      const callbacks = this.autoUtterance(generation);
       try {
         let text: string;
         if (mode === 'capacitor') {
-          this.capacitorListenPromise = this.capacitorSpeechService.listenOnce(language);
+          this.capacitorListenPromise = this.capacitorSpeechService.listenOnce(language, callbacks);
           text = await this.capacitorListenPromise;
         } else {
-          this.nativeListenPromise = this.nativeSpeechService.startListening(language, {continuous: false});
+          this.nativeListenPromise = this.nativeSpeechService.startListening(language, {continuous: false, callbacks});
           text = await this.nativeListenPromise;
         }
         if (!active()) return;
         if (mode === 'capacitor') this.capacitorListenPromise = null;
         else this.nativeListenPromise = null;
         retriedCapture = false;
-        if (text.trim()) this.chatService.processMessage(text);
+        const final = callbacks.finish(text);
+        if (final) this.chatService.processMessage(final);
       } catch (error) {
         if (!active()) return;
         // Android may still be releasing the previous capture session.
@@ -300,10 +286,12 @@ export class VoiceButtonComponent implements OnInit, OnDestroy {
           return;
         }
         retriedCapture = true;
+      } finally {
+        callbacks.cancelPendingOnset();
       }
       if (!active()) return;
       // Leave time for Android to release the microphone, including after
-      // a no-speech timeout. Stop or TTS invalidates this generation.
+      // a no-speech timeout. Disabling Auto invalidates this generation.
       await new Promise<void>(resolve => setTimeout(resolve, retriedCapture ? 500 : 200));
     }
   }
@@ -313,6 +301,7 @@ export class VoiceButtonComponent implements OnInit, OnDestroy {
     this.discardActiveStt();
     this.capacitorSpeechService.closeAuto();
     this.vadService.stop();
+    this.gigaamUtterance = undefined;
     this.autoModeSubs.forEach(s => s.unsubscribe());
     this.autoModeSubs = [];
     this.isProcessingAutoSpeech = false;
@@ -393,8 +382,8 @@ export class VoiceButtonComponent implements OnInit, OnDestroy {
 
   private async doPress(generation: number): Promise<void> {
     // When not in auto mode, pressing while robot speaks interrupts it.
+    if (!this.autoMode) this.chatService.notifyInterrupted();
     if (this.currentlySpeaking && !this.autoMode) {
-      this.chatService.notifyInterrupted();
       await this.voiceService.stopSpeaking();
       await new Promise<void>(r => setTimeout(r, 150));
     }
@@ -405,7 +394,6 @@ export class VoiceButtonComponent implements OnInit, OnDestroy {
     if (generation !== this.generation) return;
 
     const mode = this.chatService.getSttMode();
-    if (this.autoMode && this.currentlySpeaking) return;
     if (mode === 'native') {
       await this.onPressNative();
     } else if (mode === 'capacitor') {
@@ -433,11 +421,13 @@ export class VoiceButtonComponent implements OnInit, OnDestroy {
   // ── GigaAM (ONNX Runtime) mode ──────────────────────────────────────────────────
 
   private async onPressGigaAm(generation: number): Promise<boolean> {
-    await this.gigaamService.initialize(this.chatService.getLanguage());
-    if (generation !== this.generation) return false;
-    // Clear the visualization at the start of a fresh utterance — words for
-    // this take will be streamed once GigaAm finishes transcribing them.
-    this.speechStream.startSession();
+    if (!this.autoMode) {
+      await this.gigaamService.initialize(this.chatService.getLanguage());
+      if (generation !== this.generation) return false;
+      this.speechStream.startSession();
+    } else {
+      this.gigaamUtterance = this.autoUtterance(generation);
+    }
     // In auto mode the VAD already holds an open MediaStream — reuse it so
     // that MediaRecorder and the ScriptProcessorNode share a single capture
     // session. Opening a second getUserMedia on Android often fails silently.
@@ -484,11 +474,9 @@ export class VoiceButtonComponent implements OnInit, OnDestroy {
       return;
     }
 
-    // Stream the recognized words into the visualization — GigaAm produces
-    // its transcript all at once, so we fan it out word-by-word with a small
-    // delay to mimic the live experience of the streaming backends.
-    void this.speechStream.streamFinalTranscript(text);
-    this.chatService.processMessage(text);
+    if (this.autoMode) text = this.gigaamUtterance?.finish(text) ?? '';
+    else this.speechStream.feedCumulative(text);
+    if (text) this.chatService.processMessage(text);
   }
 
   // ── Native (Web Speech API) mode ──────────────────────────────────────────

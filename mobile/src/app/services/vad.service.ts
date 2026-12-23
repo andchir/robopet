@@ -49,7 +49,9 @@ export class VadService {
 
     try {
       console.log('[VAD] Requesting microphone…');
-      this.stream = await navigator.mediaDevices.getUserMedia({ audio: true, video: false });
+      this.stream = await navigator.mediaDevices.getUserMedia({
+        audio: {echoCancellation: true, noiseSuppression: true}, video: false,
+      });
       console.log('[VAD] Microphone granted, tracks:', this.stream.getTracks().map(t => `${t.kind}:${t.label}:${t.readyState}`));
 
       this.audioContext = new AudioContext();

@@ -1,10 +1,23 @@
 import { Injectable } from '@angular/core';
 import { BehaviorSubject, Observable, combineLatest, map } from 'rxjs';
-import { SpeechStreamService } from './speech-stream.service';
+import { AutoSpeechCallbacks, SpeechStreamService } from './speech-stream.service';
 
 /** Speech recognition constructor available in Android WebView / Chrome. */
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type SpeechRecognitionCtor = new () => any;
+
+/** Web Speech includes unchanged entries before resultIndex in every event. */
+export function webSpeechText(results: SpeechRecognitionResultList) {
+  const chunks: string[] = [];
+  const finals: string[] = [];
+  for (let i = 0; i < results.length; i++) {
+    const chunk = results[i][0].transcript.trim();
+    if (!chunk) continue;
+    chunks.push(chunk);
+    if (results[i].isFinal) finals.push(chunk);
+  }
+  return {final: finals.join(' '), cumulative: chunks.join(' ')};
+}
 
 export class NativeSpeechError extends Error {
   constructor(readonly code: string) {
@@ -17,8 +30,7 @@ export class NativeSpeechService {
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   private recognition: any = null;
   private startGeneration = 0;
-  private resultResolve: ((text: string) => void) | null = null;
-  private resultReject: ((err: Error) => void) | null = null;
+  private awaitEnd?: () => void;
 
   /**
    * Resolves when the current recognition session fires `onend`.
@@ -59,7 +71,9 @@ export class NativeSpeechService {
    *
    * @param language BCP-47 tag, e.g. "en-US" or "ru-RU".
    */
-  async startListening(language: string, {continuous = true} = {}): Promise<string> {
+  async startListening(language: string, {continuous = true, callbacks}: {
+    continuous?: boolean; callbacks?: AutoSpeechCallbacks;
+  } = {}): Promise<string> {
     const generation = this.startGeneration;
     await this.sessionEndPromise;
     if (generation !== this.startGeneration) return '';
@@ -72,9 +86,6 @@ export class NativeSpeechService {
         return;
       }
 
-      this.resultResolve = resolve;
-      this.resultReject = reject;
-
       const rec = new SR();
       rec.lang = language;
       rec.continuous = continuous;
@@ -85,79 +96,77 @@ export class NativeSpeechService {
       rec.maxAlternatives = 1;
       this.recognition = rec;
 
-      const transcripts: string[] = [];
       let finalText = '';
+      let failed = false;
+      let endTimer: ReturnType<typeof setTimeout> | undefined;
 
       let resolveSessionEnd!: () => void;
       this.sessionEndPromise = new Promise<void>(r => { resolveSessionEnd = r; });
 
-      this.speechStream.startSession();
+      const end = () => {
+        if (this.recognition !== rec) return;
+        clearTimeout(endTimer);
+        this.awaitEnd = undefined;
+        this.recognition = null;
+        this.listening$.next(false);
+        this.processing$.next(false);
+        if (!failed) {
+          if (!callbacks) this.speechStream.feedCumulative(finalText);
+          resolve(finalText);
+        }
+        resolveSessionEnd();
+      };
+      // A WebView can omit onend after a stop or error. Never hold the
+      // next microphone session indefinitely or promote an interim result.
+      this.awaitEnd = () => {
+        if (this.recognition !== rec) return;
+        endTimer ??= setTimeout(() => {
+          end();
+          try { rec.abort(); } catch { /* Already closed. */ }
+        }, 5000);
+      };
+      rec.onend = end;
+      if (!continuous) rec.onspeechend = this.awaitEnd;
+
+      if (!callbacks) this.speechStream.startSession();
+
+      rec.onspeechstart = () => {
+        if (this.recognition === rec && generation === this.startGeneration) callbacks?.onSpeechStart();
+      };
 
       rec.onstart = () => {
+        if (this.recognition !== rec || generation !== this.startGeneration) return;
         console.log('[NativeSpeech] Recognition started, lang=', language);
         this.listening$.next(true);
       };
 
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       rec.onresult = (event: any) => {
-        let interim = '';
-        for (let i = event.resultIndex; i < event.results.length; i++) {
-          const chunk = event.results[i][0].transcript as string;
-          if (event.results[i].isFinal) {
-            console.log(`[NativeSpeech] Chunk: "${chunk}"`);
-            transcripts.push(chunk);
-            finalText += (finalText ? ' ' : '') + chunk.trim();
-          } else {
-            interim += chunk + ' ';
-          }
-        }
-        const cumulative = (finalText + (interim ? ' ' + interim : '')).trim();
-        this.speechStream.feedCumulative(cumulative);
+        if (this.recognition !== rec || failed) return;
+        const {final, cumulative} = webSpeechText(event.results);
+        finalText = final;
+        if (callbacks) callbacks.onPartial(cumulative);
+        else this.speechStream.feedCumulative(cumulative);
       };
 
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       rec.onerror = (event: any) => {
+        if (this.recognition !== rec) return;
         console.error('[NativeSpeech] Error:', event.error);
         this.listening$.next(false);
         this.processing$.next(false);
-        this.recognition = null;
-
-        if (event.error === 'no-speech' || event.error === 'aborted') {
-          // Don't resolve the main promise here — let onend handle it.
-          // Resolving here would let the caller start a new session before
-          // the browser fully tears down this one (onend hasn't fired yet).
-        } else {
-          if (this.resultReject) {
-            this.resultReject(new NativeSpeechError(event.error));
-            this.resultResolve = null;
-            this.resultReject = null;
-          }
+        this.awaitEnd?.();
+        if (event.error !== 'no-speech' && event.error !== 'aborted') {
+          failed = true;
+          reject(new NativeSpeechError(event.error));
         }
-      };
-
-      rec.onend = () => {
-        this.listening$.next(false);
-        this.processing$.next(false);
-        this.recognition = null;
-
-        if (this.resultResolve) {
-          const text = transcripts.join(' ').trim();
-          console.log(`[NativeSpeech] Result: "${text}"`);
-          this.resultResolve(text);
-          this.resultResolve = null;
-          this.resultReject = null;
-        }
-
-        resolveSessionEnd();
       };
 
       try {
         rec.start();
       } catch (err) {
-        this.recognition = null;
-        this.resultResolve = null;
-        this.resultReject = null;
-        resolveSessionEnd();
+        failed = true;
+        end();
         reject(err);
       }
     });
@@ -173,7 +182,8 @@ export class NativeSpeechService {
       console.log('[NativeSpeech] Stopping recognition…');
       this.listening$.next(false);
       this.processing$.next(true);
-      this.recognition.stop();
+      this.awaitEnd?.();
+      try { this.recognition.stop(); } catch { /* Wait for onend or timeout. */ }
     }
   }
 }

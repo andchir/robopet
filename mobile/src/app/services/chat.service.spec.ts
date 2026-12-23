@@ -152,6 +152,19 @@ describe('Chat API availability', () => {
     expect(responses[responses.length - 1]?.emotion).toBe('happy');
     service.processMessage('Расскажи про Марс'); expect(fetchSpy).toHaveBeenCalledTimes(1);
   }));
+  it('cancels the pending answer at speech onset before the next transcript is ready', fakeAsync(() => {
+    let finish!: (response: Response) => void;
+    fetchSpy.and.returnValue(new Promise<Response>(resolve => finish = resolve));
+    service.processMessage('Расскажи про Марс');
+    const signal = fetchSpy.calls.mostRecent().args[1].signal;
+    service.notifyInterrupted();
+    expect(signal.aborted).toBeTrue();
+    finish(new Response(JSON.stringify({choices: [{message: {content: 'Запоздалый ответ'}}]})));
+    flushMicrotasks();
+    expect(responses.map(r => r.emotion)).toEqual(['thinking']);
+    expect(service.getHistory().map(m => m.role)).toEqual(['user']);
+  }));
+
   it('discards an older API reply after a newer local answer', fakeAsync(() => {
     let resolve!: (r: Response) => void;
     fetchSpy.and.returnValue(new Promise<Response>(r => resolve = r));

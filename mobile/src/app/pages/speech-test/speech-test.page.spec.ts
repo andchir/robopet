@@ -22,6 +22,15 @@ describe('Speech test GigaAM recording lifecycle', () => {
       {translate: (key: string) => key} as any, {run: (fn: () => void) => fn()} as any, {detectChanges: () => {}} as any);
   });
   afterEach(() => page.ngOnDestroy());
+  it('replaces a partial word on the test screen while keeping prior utterances', () => {
+    const display = page as any;
+    display.showUtterance('Первая фраза');
+    display.beginUtterance();
+    display.showUtterance('Второй воп');
+    display.showUtterance('Второй вопрос');
+    expect(page.transcript.map(word => word.text)).toEqual(['Первая', 'фраза', 'Второй']);
+    expect(page.currentWord?.text).toBe('вопрос');
+  });
   it('waits for model initialization and ignores repeated taps while starting', async () => {
     const init = deferred<void>(); gigaam.initialize.and.returnValue(init.promise);
     const started = page.toggle(); await settle();

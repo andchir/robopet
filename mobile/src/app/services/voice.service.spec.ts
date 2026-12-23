@@ -67,7 +67,7 @@ describe('VoiceService offline speech lifecycle', () => {
     expect(playing).toBeFalse();
     expect(speaking).toBeFalse();
   });
-  it('keeps automatic microphone capture suppressed until synthesis AND playback finish', async () => {
+  it('distinguishes preparation from audible playback for echo detection', async () => {
     const synthesis = deferred<{audio: Float32Array; sampleRate: number}>();
     supertonic.synthesize.and.returnValue(synthesis.promise);
     const done = service.speak('Привет', 'ru-RU');
@@ -75,13 +75,16 @@ describe('VoiceService offline speech lifecycle', () => {
     expect(speaking).toBeTrue();
     expect(preparing).toBeTrue();
     expect(playing).toBeFalse();
+    expect(service.recentPlayback).toBeUndefined();
     expect(supertonic.synthesize).toHaveBeenCalledWith('Привет', 'ru-RU', 'F3');
     synthesis.resolve({audio: new Float32Array(20), sampleRate: 44100});
     await new Promise(r => setTimeout(r));
     expect(source.start).toHaveBeenCalled(); expect(speaking).toBeTrue();
     expect(preparing).toBeFalse();
     expect(playing).toBeTrue();
+    expect(service.recentPlayback?.text).toBe('Привет');
     source.onended(); await done;
+    expect(service.recentPlayback?.ended).toBeDefined();
     expect(playing).toBeFalse();
     expect(speaking).toBeFalse();
   });

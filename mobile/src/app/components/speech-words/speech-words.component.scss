@@ -45,8 +45,9 @@
   line-height: 1.15;
   letter-spacing: -0.7px;
   overflow-wrap: anywhere;
-  max-height: 2.3em;
-  overflow: hidden;
+  max-height: 2.65em;
+  overflow-y: auto;
+  pointer-events: auto;
   text-align: center;
   user-select: none;
   transform-origin: center;
@@ -61,11 +62,10 @@
 .transcript-area {
   flex: 0 1 auto;
   min-height: 0;
-  overflow: hidden;
-  display: flex;
-  align-items: flex-end;
+  overflow-y: auto;
+  pointer-events: auto;
+  overscroll-behavior: contain;
   padding: 8px 4px 12px;
-
 }
 
 .transcript {

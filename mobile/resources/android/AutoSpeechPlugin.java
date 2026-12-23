@@ -2,6 +2,8 @@ package com.robopet.app;
 
 import android.content.Intent;
 import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
 import android.speech.RecognitionListener;
 import android.speech.RecognizerIntent;
 import android.speech.SpeechRecognizer;
@@ -18,6 +20,9 @@ import java.util.ArrayList;
 public class AutoSpeechPlugin extends Plugin {
     private SpeechRecognizer recognizer;
     private PluginCall active;
+    private boolean awaitingFinal;
+    private final Handler handler = new Handler(Looper.getMainLooper());
+    private final Runnable timeout = this::close;
 
     @PluginMethod
     public void start(PluginCall call) {
@@ -27,6 +32,7 @@ public class AutoSpeechPlugin extends Plugin {
                 return;
             }
             active = call;
+            awaitingFinal = false;
             try {
                 if (recognizer == null) {
                     recognizer = SpeechRecognizer.createSpeechRecognizer(getActivity());
@@ -35,6 +41,7 @@ public class AutoSpeechPlugin extends Plugin {
                 Intent intent = new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
                     .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
                     .putExtra(RecognizerIntent.EXTRA_LANGUAGE, call.getString("language", "en-US"))
+                    .putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
                     .putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1);
                 recognizer.startListening(intent);
             } catch (RuntimeException error) {
@@ -51,6 +58,7 @@ public class AutoSpeechPlugin extends Plugin {
 
         @Override public void onResults(Bundle results) {
             if (active != call) return;
+            handler.removeCallbacks(timeout);
             active = null;
             ArrayList<String> matches = results.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION);
             call.resolve(new JSObject().put("matches", matches == null ? new JSArray() : new JSArray(matches)));
@@ -58,6 +66,7 @@ public class AutoSpeechPlugin extends Plugin {
 
         @Override public void onError(int error) {
             if (active != call) return;
+            handler.removeCallbacks(timeout);
             active = null;
             switch (error) {
                 case SpeechRecognizer.ERROR_SPEECH_TIMEOUT:
@@ -86,12 +95,50 @@ public class AutoSpeechPlugin extends Plugin {
         }
 
         @Override public void onReadyForSpeech(Bundle params) {}
-        @Override public void onBeginningOfSpeech() {}
+        @Override public void onBeginningOfSpeech() {
+            if (active == call) notifyListeners("speech", event());
+        }
+
+        private JSObject event() {
+            return new JSObject().put("session", call.getInt("session"));
+        }
+
         @Override public void onRmsChanged(float rms) {}
         @Override public void onBufferReceived(byte[] buffer) {}
-        @Override public void onEndOfSpeech() {} // Wait for onResults or onError.
-        @Override public void onPartialResults(Bundle partial) {}
+        @Override public void onEndOfSpeech() {
+            if (active == call) awaitFinal();
+        }
+        @Override public void onPartialResults(Bundle partial) {
+            if (active != call || partial == null) return;
+            ArrayList<String> matches = partial.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION);
+            if (matches != null && !matches.isEmpty()) {
+                notifyListeners("speech", event().put("text", matches.get(0)));
+            }
+        }
         @Override public void onEvent(int type, Bundle params) {}
+    }
+
+    // A microphone release requests the final result. Only cancellation
+    // destroys the recognizer immediately.
+    @PluginMethod
+    public void finish(PluginCall call) {
+        getActivity().runOnUiThread(() -> {
+            if (!awaitingFinal && active != null && call.getInt("session", -1).equals(active.getInt("session"))) {
+                try {
+                    awaitFinal();
+                    recognizer.stopListening();
+                } catch (RuntimeException error) {
+                    close();
+                }
+            }
+            call.resolve();
+        });
+    }
+
+    private void awaitFinal() {
+        awaitingFinal = true;
+        handler.removeCallbacks(timeout);
+        handler.postDelayed(timeout, 5000);
     }
 
     @PluginMethod
@@ -103,6 +150,7 @@ public class AutoSpeechPlugin extends Plugin {
     }
 
     private void close() {
+        handler.removeCallbacks(timeout);
         PluginCall pending = active;
         active = null;
         if (recognizer != null) {

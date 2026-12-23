@@ -9,13 +9,7 @@ import {
 } from '@angular/core';
 import { Subscription } from 'rxjs';
 import { SpeechStreamService } from '../../services/speech-stream.service';
-
-interface SpeechWord {
-  id: number;
-  text: string;
-  rotation: number;
-  hue: number;
-}
+import { reviseTranscript, SpeechWord } from './transcript';
 
 const FLIP_DURATION_MS = 750;
 const FLIP_EASING = 'cubic-bezier(0.4, 0, 0.2, 1)';
@@ -52,9 +46,7 @@ export class SpeechWordsComponent implements OnInit, OnDestroy {
 
   private nextWordId = 0;
   private idleTimer: ReturnType<typeof setTimeout> | null = null;
-  /** Serializes word arrivals + idle commits so dip / FLIP animations don't race. */
-  private commitChain: Promise<void> = Promise.resolve();
-  private subs: Subscription[] = [];
+  private subscription?: Subscription;
 
   constructor(
     private speechStream: SpeechStreamService,
@@ -64,55 +56,40 @@ export class SpeechWordsComponent implements OnInit, OnDestroy {
   ) {}
 
   ngOnInit(): void {
-    this.subs.push(
-      this.speechStream.sessionStart$.subscribe(() => this.resetStage()),
-      this.speechStream.wordEmitted$.subscribe(word => this.addWord(word)),
-    );
+    this.subscription = this.speechStream.transcript$.subscribe(words => this.showTranscript(words));
   }
 
   ngOnDestroy(): void {
     this.clearIdleTimer();
-    this.subs.forEach(s => s.unsubscribe());
+    this.currentWord = null;
+    this.subscription?.unsubscribe();
   }
 
   trackById(_index: number, word: SpeechWord): number {
     return word.id;
   }
 
-  // ── Word stage helpers ────────────────────────────────────────────────────
-
-  private addWord(text: string): void {
-    const trimmed = text.trim();
-    if (!trimmed) return;
-    this.enqueue(() => this.processIncomingWord(trimmed));
+  // Render the complete hypothesis synchronously. An animation must never
+  // delay corrections or append old words after the next utterance starts.
+  private showTranscript(words: string[]): void {
+    const previous = this.currentWord ? [...this.transcript, this.currentWord] : this.transcript;
+    const updated = reviseTranscript(previous, words, text => ({
+      id: ++this.nextWordId, text,
+      rotation: this.randomBetween(-5, 5),
+      hue: this.randomBetween(200, 340),
+    }));
+    if (!updated) return;
+    this.clearIdleTimer();
+    this.currentWord = updated.pop() ?? null;
+    this.transcript = updated;
+    this.cd.detectChanges();
+    this.scrollToEnd();
+    if (this.currentWord) this.scheduleIdleCommit();
   }
 
-  /**
-   * Serialize all stage mutations behind a single Promise chain so dip and
-   * FLIP animations don't race when words arrive rapidly.
-   */
-  private enqueue(task: () => Promise<void>): void {
-    this.commitChain = this.commitChain
-      .then(task)
-      .catch(err => console.error('[SpeechWords] queue task failed', err));
-  }
-
-  private async processIncomingWord(text: string): Promise<void> {
-    // Drop the existing spotlight (if any) into the transcript first, then
-    // present the new word as the new spotlight.
-    await this.commitCurrentToTranscript();
-
-    this.zone.run(() => {
-      this.currentWord = {
-        id: ++this.nextWordId,
-        text,
-        rotation: this.randomBetween(-5, 5),
-        hue: this.randomBetween(200, 340),
-      };
-      this.cd.detectChanges();
-    });
-
-    this.scheduleIdleCommit();
+  private scrollToEnd(): void {
+    const el = this.transcriptContainer?.nativeElement;
+    if (el) el.scrollTop = el.scrollHeight;
   }
 
   /**
@@ -145,7 +122,7 @@ export class SpeechWordsComponent implements OnInit, OnDestroy {
           {
             duration: DROP_DIP_MS,
             easing: 'cubic-bezier(0.55, 0.06, 0.68, 0.19)',
-            fill: 'forwards',
+            fill: 'none',
           },
         ).finished;
       } catch {
@@ -162,6 +139,7 @@ export class SpeechWordsComponent implements OnInit, OnDestroy {
       this.transcript.push(previous);
       this.currentWord = null;
       this.cd.detectChanges();
+      this.scrollToEnd();
     });
 
     if (fromRect) {
@@ -174,7 +152,7 @@ export class SpeechWordsComponent implements OnInit, OnDestroy {
     this.clearIdleTimer();
     this.idleTimer = setTimeout(() => {
       this.idleTimer = null;
-      this.enqueue(() => this.commitCurrentToTranscript());
+      void this.commitCurrentToTranscript();
     }, IDLE_COMMIT_MS);
   }
 
@@ -236,17 +214,6 @@ export class SpeechWordsComponent implements OnInit, OnDestroy {
           fill: 'backwards',
         },
       );
-    });
-  }
-
-  private resetStage(): void {
-    this.clearIdleTimer();
-    this.commitChain = Promise.resolve();
-    this.zone.run(() => {
-      this.currentWord = null;
-      this.transcript = [];
-      this.nextWordId = 0;
-      this.cd.detectChanges();
     });
   }
 

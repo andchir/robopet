@@ -56,8 +56,27 @@ describe('Capacitor speech release', () => {
     expect(plugin.start).toHaveBeenCalledTimes(2);
   }));
 
+  it('waits for the actual Android final on release even after 500 ms', fakeAsync(() => {
+    (service as any).android = plugin;
+    plugin.finish = jasmine.createSpy().and.resolveTo();
+    let finish!: (value: {matches: string[]}) => void;
+    plugin.start.and.callFake(() => new Promise(resolve => finish = resolve));
+    let result: string | undefined;
+    service.startListening('ru-RU').then(text => result = text);
+    flushMicrotasks();
+    listeners['speech']({session: 1, text: 'Прив'});
+    service.stopListening();
+    tick(750);
+    expect(plugin.finish).toHaveBeenCalledOnceWith({session: 1});
+    expect(result).toBeUndefined();
+    finish({matches: ['Привет']}); flushMicrotasks();
+    expect(result).toBe('Привет');
+    expect(Object.keys(listeners)).toEqual([]);
+    expect(plugin.stop).toHaveBeenCalledTimes(1);
+  }));
+
   it('keeps the Auto binding between phrases and releases it once on exit', fakeAsync(() => {
-    (service as any).autoRecognition = plugin;
+    (service as any).android = plugin;
     plugin.start.and.resolveTo({matches: ['  Привет  ']});
     const results: string[] = [];
     service.listenOnce('ru-RU').then(text => results.push(text));
@@ -72,11 +91,12 @@ describe('Capacitor speech release', () => {
   }));
 
   it('ignores a late result while the next session is listening', fakeAsync(() => {
-    (service as any).autoRecognition = plugin;
+    (service as any).android = plugin;
     let finish!: (value: {matches: string[]}) => void;
     plugin.start.and.returnValue(new Promise(resolve => finish = resolve));
     let result: string | undefined;
     service.listenOnce('ru-RU').then(text => result = text);
+    flushMicrotasks();
     service.stopListening(); flushMicrotasks();
     expect(result).toBe('');
     plugin.start.and.returnValue(new Promise(() => {}));

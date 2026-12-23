@@ -2,17 +2,23 @@ import { Injectable } from '@angular/core';
 import { BehaviorSubject, Observable } from 'rxjs';
 import { Capacitor, PluginListenerHandle, registerPlugin } from '@capacitor/core';
 import { SpeechRecognition } from '@capacitor-community/speech-recognition';
-import { SpeechStreamService } from './speech-stream.service';
+import { AutoSpeechCallbacks, SpeechStreamService } from './speech-stream.service';
 
-// The community plugin recreates SpeechRecognizer on each start. In Auto
-// Android can disconnect the next session while releasing the previous one.
-const autoSpeech = registerPlugin<Pick<typeof SpeechRecognition, 'start' | 'stop'>>('AutoSpeech');
+interface AndroidSpeech {
+  addListener(name: 'speech', callback: (event: {session: number; text?: string}) => void): Promise<PluginListenerHandle>;
+  start(options: {language: string; session: number}): Promise<{matches?: string[]}>;
+  finish(options: {session: number}): Promise<void>;
+  stop(): Promise<void>;
+}
+
+const androidSpeech = registerPlugin<AndroidSpeech>('AutoSpeech');
 
 @Injectable({ providedIn: 'root' })
 export class CapacitorSpeechService {
   private readonly recognition = SpeechRecognition;
-  private readonly autoRecognition = Capacitor.getPlatform() === 'android' ? autoSpeech : SpeechRecognition;
-  private autoOpen = false;
+  private readonly android = Capacitor.getPlatform() === 'android' ? androidSpeech : null;
+  private sequence = 0;
+  private bindingOpen = false;
   private readonly listening$ = new BehaviorSubject<boolean>(false);
   private readonly processing$ = new BehaviorSubject<boolean>(false);
   private listenPromise: Promise<string> | null = null;
@@ -47,31 +53,68 @@ export class CapacitorSpeechService {
     }
   }
 
-  /** In Auto, let Android own both the microphone and the end-of-speech decision. */
-  listenOnce(language: string): Promise<string> {
+  listenOnce(language: string, callbacks?: AutoSpeechCallbacks): Promise<string> {
+    return this.listenForFinal(language, true, callbacks);
+  }
+
+  /** Android streams hypotheses separately. Only onResults completes start(). */
+  private listenForFinal(language: string, auto: boolean, callbacks?: AutoSpeechCallbacks): Promise<string> {
     if (this.listenPromise) return this.listenPromise;
-    this.speechStream.startSession();
+    const session = ++this.sequence;
+    const android = this.android;
+    if (!auto) this.speechStream.startSession();
     this.listening$.next(true);
-    this.autoOpen = true;
     let stopped = false;
-    const cancelled = new Promise<void>(resolve => {
-      this.markStopRequested = () => {
-        stopped = true;
-        this.markStopRequested = null;
-        // The Android plugin may never settle stop() or send a final result.
-        resolve();
-        this.closeAuto();
-      };
-    });
-    // With partialResults enabled, start() resolves immediately and later
-    // errors (including silence timeouts) cannot reach the caller.
-    const result = this.autoRecognition.start({language, maxResults: 1, partialResults: false, popup: false});
-    this.listenPromise = Promise.race([result, cancelled]).then(response => {
-      if (stopped) return '';
+    let started = false;
+    let handle: PluginListenerHandle | undefined;
+    let cancel!: () => void;
+    const cancelled = new Promise<void>(resolve => cancel = resolve);
+    this.markStopRequested = () => {
+      if (stopped) return;
+      stopped = true;
+      if (!auto && android && started) {
+        void android.finish({session}).catch(() => {
+          if (session === this.sequence) this.closeAuto();
+          cancel();
+        });
+        return;
+      }
+      this.closeAuto();
+      cancel();
+    };
+
+    const listen = async () => {
+      if (!android) {
+        this.bindingOpen = true;
+        // The community plugin resolves immediately if partialResults is enabled.
+        return this.recognition.start({language, maxResults: 1, partialResults: false, popup: false});
+      }
+      handle = await android.addListener('speech', event => {
+        if (stopped || event.session !== session || this.sequence !== session) return;
+        if (event.text === undefined) callbacks?.onSpeechStart();
+        else if (event.text.trim()) {
+          if (auto) callbacks?.onPartial(event.text);
+          else this.speechStream.feedCumulative(event.text);
+        }
+      });
+      if (stopped) {
+        await handle.remove();
+        return;
+      }
+      this.bindingOpen = true;
+      started = true;
+      return android.start({language, session});
+    };
+
+    this.listenPromise = Promise.race([listen(), cancelled]).then(response => {
+      if (auto && stopped) return '';
       const text = response?.matches?.[0]?.trim() ?? '';
-      if (text) this.speechStream.feedCumulative(text);
+      if (!callbacks && (!auto || text)) this.speechStream.feedCumulative(text);
       return text;
     }).finally(() => {
+      stopped = true;
+      if (started) void handle?.remove().catch(() => {});
+      if (!auto) this.closeAuto();
       this.listening$.next(false);
       this.processing$.next(false);
       this.listenPromise = null;
@@ -80,11 +123,11 @@ export class CapacitorSpeechService {
     return this.listenPromise;
   }
 
-  /** Release the idle Android service binding when leaving Auto. */
+  /** Keep the Android binding between Auto phrases, release it on exit. */
   closeAuto(): void {
-    if (!this.autoOpen) return;
-    this.autoOpen = false;
-    void this.autoRecognition.stop().catch(() => {});
+    if (!this.bindingOpen) return;
+    this.bindingOpen = false;
+    void (this.android ?? this.recognition).stop().catch(() => {});
   }
 
   /**
@@ -98,6 +141,7 @@ export class CapacitorSpeechService {
    * @param language BCP-47 tag, e.g. "en-US" or "ru-RU".
    */
   startListening(language: string): Promise<string> {
+    if (this.android) return this.listenForFinal(language, false);
     if (this.listenPromise) {
       return this.listenPromise;
     }
@@ -112,7 +156,7 @@ export class CapacitorSpeechService {
       resolveResult = resolve;
       rejectResult = reject;
     });
-    // Android can emit "stopped" before release, without emitting it again
+    // The community plugin can emit "stopped" before release, without emitting it again
     // for stop(). Allow final results to arrive, then finish independently.
     const stop = () => {
       if (!ready) return;
@@ -164,7 +208,6 @@ export class CapacitorSpeechService {
     this.processing$.next(true);
     this.listening$.next(false);
     this.markStopRequested?.();
-
   }
 
   private async cleanupListeners(): Promise<void> {

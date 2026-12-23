@@ -41,7 +41,7 @@ The app supports three voice recognition modes, selectable in **Settings → Voi
 |------|---------|:-----------------:|-------|
 | `gigaam` | `GigaAmService` (`onnxruntime-web`) | Only on download button | Default. RU v3 and EN Multilingual models (~225 MB each), downloaded by button and stored in IndexedDB; offline afterwards |
 | `native` | `NativeSpeechService` (Web Speech API) | Yes | Uses `window.SpeechRecognition` inside the WebView — Android/Chrome routes audio to Google servers |
-| `capacitor` | `CapacitorSpeechService` | Usually yes | Uses Android `SpeechRecognizer` via the community plugin for push-to-talk and the local `AutoSpeechPlugin` for Auto. Offline support depends on the system recognition service and installed language packs. |
+| `capacitor` | `CapacitorSpeechService` | Usually yes | Uses Android `SpeechRecognizer` via the local `AutoSpeechPlugin` for both push-to-talk and Auto on the home screen. Offline support depends on the system recognition service and installed language packs. |
 
 ### Voice flow (GigaAM mode)
 
@@ -350,11 +350,15 @@ Russian uses the same GigaAM v3 E2E CTC int8 model and log-mel/CTC processing as
 
 Each model is about 225 MB. Downloads are checked by size/SHA-256 and vocabulary shape before an atomic IndexedDB save. Incomplete downloads are not installed. The app requests persistent storage; clearing site/app data removes models. Desktop localhost ports and Android each have separate storage and need their own download. An offline desktop session still needs the local dev server running; Android bundles the app and runtime in the APK. For offline replies, download the selected Piper voice or the shared Supertonic bundle, or install an offline system voice. A configured remote LLM still requires internet.
 
-Hold the microphone button and release to recognize. On the first permission request, grant access and press again. In Auto, Google Speech (Web Speech) and the native Android SpeechRecognizer (Capacitor) each detect the end of an utterance using their own microphone session. Listening restarts after a silence timeout or an empty result. If the microphone is busy, the app retries once after 500 ms. In Auto the Capacitor plugin returns the final transcript for each phrase. Holding the button still shows partial results as you speak.
+Hold the microphone button and release to recognize. On the first permission request, grant access and press again. In Auto, Google Speech (Web Speech) and the native Android SpeechRecognizer (Capacitor) each detect the end of an utterance using their own microphone session. Listening restarts after a silence timeout or an empty result. If the microphone is busy, the app retries once after 500 ms. Both Android modes display partial results when available. Each update replaces the current hypothesis, including corrected or retracted words. Only the final text goes to chat. A new listening cycle keeps the previous text visible until speech is recognized.
 
-GigaAM uses energy-based pause detection in Auto. Speech lasting at least 280 ms followed by 800 ms of silence finishes the utterance and generates a reply. Background noise can affect detection. All modes discard pending recognition during robot speech, resume after TTS, and discard pending results when Auto is disabled.
+GigaAM uses energy-based pause detection in Auto. Speech lasting at least 280 ms followed by 800 ms of silence finishes the utterance and generates a reply. Background noise can affect detection. GigaAM requests acoustic echo cancellation and noise suppression on the shared microphone stream.
 
-`npm run build && npx cap sync android` copies all local worker/WASM assets to Android. Use a current Android System WebView with WebAssembly SIMD support. `npm run test:stt` checks feature extraction/CTC/chunking; the voice-button and VAD Jasmine specs cover pause timing, quick release, duplicate events, TTS suppression, and stopping Auto during recognition.
+In Auto, all three modes listen during replies. Speech onset interrupts synthesis or playback and cancels any pending online answer. The current microphone session continues to capture the new question. During the first 600 ms of overlapping playback and capture, Android and Web Speech allow up to 400 ms for a partial result to distinguish loudspeaker echo from the user. Recognized fragments matching the reply are filtered. Echo suppression depends on hardware and speaker volume. Disabling Auto discards pending recognition.
+
+To check on a phone, try both Android recognition options and GigaAM with a long answer. Interrupt midway with a new question, then let the next answer finish in silence. Check for one reply per question, the complete last word, and no response to the robot's voice. Repeat with headphones to isolate loudspeaker feedback.
+
+`npm run build && npx cap sync android` copies all local worker/WASM assets to Android. Use a current Android System WebView with WebAssembly SIMD support. `npm run test:stt` checks feature extraction/CTC/chunking; the voice-button and VAD Jasmine specs cover pause timing, quick release, duplicate events, speech interruption, echo filtering, and stopping Auto during recognition.
 
 Android permissions are added automatically by the `capacitor:sync:after` hook, including microphone permission. The generated `mobile/android/` project stays outside Git; the hook is kept in the repository so a clean checkout can recreate it.
 
