@@ -3,7 +3,7 @@ import { Subject } from 'rxjs';
 
 export interface AutoSpeechCallbacks {
   onSpeechStart(): void;
-  onPartial(text: string): void;
+  onPartial(text: string, confirmed?: boolean): void;
 }
 
 /** A recognizer can revise any part of a hypothesis, including its length. */

@@ -145,7 +145,7 @@ export class NativeSpeechService {
         if (this.recognition !== rec || failed) return;
         const {final, cumulative} = webSpeechText(event.results);
         finalText = final;
-        if (callbacks) callbacks.onPartial(cumulative);
+        if (callbacks) callbacks.onPartial(cumulative, cumulative === final);
         else this.speechStream.feedCumulative(cumulative);
       };
 

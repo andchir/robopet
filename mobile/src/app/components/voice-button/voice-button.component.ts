@@ -1,6 +1,6 @@
 import { Component, HostListener, OnDestroy, OnInit } from '@angular/core';
 import { Preferences } from '@capacitor/preferences';
-import { Observable, Subscription, combineLatest, map } from 'rxjs';
+import { EMPTY, Observable, Subscription, combineLatest, map, switchMap } from 'rxjs';
 import { AutoUtterance } from '../../services/auto-utterance';
 import { VoiceService } from '../../services/voice.service';
 import { normalizeSttMode, ChatService } from '../../services/chat.service';
@@ -221,9 +221,27 @@ export class VoiceButtonComponent implements OnInit, OnDestroy {
 
     // Record continuously across playback on the same echo-cancelled VAD
     // stream. Opening a recorder at speech-start would lose the first 280 ms.
+    let previewPending = false;
     this.autoModeSubs.push(
+      this.voiceService.isSpeaking$.pipe(
+        switchMap(speaking => speaking ? this.vadService.onSpeechPreview$ : EMPTY),
+      ).subscribe(async buffer => {
+        const take = this.gigaamUtterance;
+        if (!take || !this.recording || previewPending) return;
+        // Never queue previews behind a slow inference or use the previous
+        // take's result to interrupt a subsequent reply.
+        previewPending = true;
+        try {
+          const text = await this.gigaamService.transcribePreview(buffer, this.chatService.getLanguage());
+          if (take === this.gigaamUtterance && this.recording && this.currentlySpeaking) take.onPartial(text);
+        } catch {
+          // The full recording still goes through normal recognition on pause.
+        } finally {
+          previewPending = false;
+        }
+      }),
       this.vadService.onSpeechStart$.subscribe(() => {
-        this.gigaamUtterance?.onSpeechStart(false);
+        this.gigaamUtterance?.onSpeechStart();
       }),
       this.vadService.onSpeechEnd$.subscribe(async () => {
         if (this.isProcessingAutoSpeech || !this.recording) return;
@@ -286,8 +304,6 @@ export class VoiceButtonComponent implements OnInit, OnDestroy {
           return;
         }
         retriedCapture = true;
-      } finally {
-        callbacks.cancelPendingOnset();
       }
       if (!active()) return;
       // Leave time for Android to release the microphone, including after
@@ -469,11 +485,6 @@ export class VoiceButtonComponent implements OnInit, OnDestroy {
     }
 
     if (generation !== this.generation) return;
-    if (!text) {
-      console.warn('[VoiceButton] Empty transcription — not sending');
-      return;
-    }
-
     if (this.autoMode) text = this.gigaamUtterance?.finish(text) ?? '';
     else this.speechStream.feedCumulative(text);
     if (text) this.chatService.processMessage(text);

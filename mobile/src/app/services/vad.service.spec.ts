@@ -30,6 +30,23 @@ describe('Voice pause detection', () => {
     tick(sound, 10); expect(ends).toBe(0);
     tick(silence, 10); tick(silence, 800); expect(ends).toBe(1);
   });
+  it('previews the onset audio, bounds the rolling buffer and clears it on a pause', () => {
+    const previews: AudioBuffer[] = [];
+    (vad as any).audioContext = new OfflineAudioContext(1, 16000, 16000);
+    vad.onSpeechPreview$.subscribe(buffer => previews.push(buffer));
+    const first = new Float32Array(2048).fill(0.25);
+    tick(first, 0);
+    first.fill(0);
+    for (let i = 0; i < 17; i++) tick(sound, 128);
+    expect(previews.length).toBe(3);
+    expect(previews[0].getChannelData(0)[0]).toBe(0.25);
+    expect(previews[2].duration).toBeLessThanOrEqual(2);
+    tick(silence, 128); tick(silence, 800);
+    for (let i = 0; i < 6; i++) tick(sound, 128);
+    expect(previews[3].duration).toEqual(previews[0].duration);
+    expect(previews[3].getChannelData(0)[0]).toBeCloseTo(0.1);
+  });
+
   it('reset prevents robot speech from triggering the next utterance', () => {
     tick(sound, 10); tick(sound, 300); vad.reset();
     tick(silence, 1000); tick(silence, 1000); expect(ends).toBe(0);

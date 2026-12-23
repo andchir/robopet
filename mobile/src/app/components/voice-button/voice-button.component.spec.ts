@@ -19,9 +19,11 @@ describe('Voice button and auto conversation', () => {
   let voice: any, chat: any, gigaam: any, vad: any;
   let capacitor: CapacitorSpeechService;
   let speaking: BehaviorSubject<boolean>, speechEnd: Subject<void>, speechStart: Subject<void>;
+  let preview: Subject<AudioBuffer>;
   let stream: jasmine.SpyObj<SpeechStreamService>;
   const flush = async () => { for (let i=0;i<30;i++) await Promise.resolve(); };
   beforeEach(() => {
+    preview = new Subject();
     speaking = new BehaviorSubject(false); speechEnd = new Subject(); speechStart = new Subject();
     voice = {
       isSpeaking$: speaking, isPlaying$: speaking, isPreparing$: of(false), isRecording$: of(false),
@@ -31,8 +33,8 @@ describe('Voice button and auto conversation', () => {
       cancelStreamRecording: jasmine.createSpy(), stopSpeaking: jasmine.createSpy().and.resolveTo(),
     };
     chat = {getSttMode: () => 'gigaam', getLanguage: () => 'ru', processMessage: jasmine.createSpy(), notifyInterrupted: jasmine.createSpy()};
-    gigaam = {isLoading$: of(false),isTranscribing$: of(false),isBusy$: of(false),initialize:jasmine.createSpy().and.resolveTo(),transcribe:jasmine.createSpy().and.resolveTo('Привет')};
-    vad = {start:jasmine.createSpy().and.resolveTo(),stop:jasmine.createSpy(),reset:jasmine.createSpy(),getStream:()=>({}),onSpeechEnd$:speechEnd,onSpeechStart$:speechStart};
+    gigaam = {isLoading$: of(false),isTranscribing$: of(false),isBusy$: of(false),initialize:jasmine.createSpy().and.resolveTo(),transcribePreview:jasmine.createSpy().and.resolveTo(''),transcribe:jasmine.createSpy().and.resolveTo('Привет')};
+    vad = {start:jasmine.createSpy().and.resolveTo(),stop:jasmine.createSpy(),reset:jasmine.createSpy(),getStream:()=>({}),onSpeechEnd$:speechEnd,onSpeechStart$:speechStart,onSpeechPreview$:preview};
     stream = jasmine.createSpyObj<SpeechStreamService>('stream', ['startSession', 'feedCumulative']);
     const native = new NativeSpeechService(stream);
     capacitor = new CapacitorSpeechService(stream);
@@ -108,7 +110,7 @@ describe('Voice button and auto conversation', () => {
       expect(chat.processMessage.calls.allArgs()).toEqual([['Привет'], ['Вторая фраза']]);
     }));
 
-    it('interrupts once at speech onset and sends only the corrected Android final', fakeAsync(() => {
+    it('interrupts only after recognizing a word and sends only the corrected Android final', fakeAsync(() => {
       let finish!: (value: {matches: string[]}) => void;
       plugin.start.and.callFake(() => new Promise(resolve => finish = resolve));
       startAuto();
@@ -116,11 +118,15 @@ describe('Voice button and auto conversation', () => {
       voice.recentPlayback = {text: 'Сейчас расскажу о планетах', started: Date.now()};
       tick(800);
       speech({session: 1});
+      speech({session: 1, text: 'Подож'});
+      tick(1500);
+      expect(voice.stopSpeaking).not.toHaveBeenCalled();
+      expect(chat.notifyInterrupted).not.toHaveBeenCalled();
+      speech({session: 1, text: 'Подожди'});
       expect(voice.stopSpeaking).toHaveBeenCalledTimes(1);
       expect(chat.notifyInterrupted).toHaveBeenCalledTimes(1);
       speaking.next(false);
-      speech({session: 1, text: 'Подож'});
-      expect(stream.feedCumulative).toHaveBeenCalledWith('Подож');
+      expect(stream.feedCumulative).toHaveBeenCalledWith('Подожди');
       expect(chat.processMessage).not.toHaveBeenCalled();
       finish({matches: ['Подожди']}); tick(200);
       expect(chat.processMessage).toHaveBeenCalledOnceWith('Подожди');
@@ -150,17 +156,26 @@ describe('Voice button and auto conversation', () => {
       expect(chat.processMessage).toHaveBeenCalledOnceWith('Стоп');
     }));
 
-    it('bounds the echo check when Android sends no partial results', fakeAsync(() => {
+    it('never stops Android playback on sound alone, even after long delays and retries', fakeAsync(() => {
+      let finish!: (value: {matches: string[]}) => void;
+      plugin.start.and.callFake(() => new Promise(resolve => finish = resolve));
       startAuto();
       speaking.next(true);
       voice.recentPlayback = {text: 'Сейчас расскажу о планетах', started: Date.now()};
       speech({session: 1});
-      tick(400);
-      expect(voice.stopSpeaking).toHaveBeenCalledTimes(1);
+      tick(2000);
+      speech({session: 1});
+      speech({session: 1, text: '...'});
+      finish({matches: []}); tick(200);
+      speech({session: 2});
+      tick(5000);
+      expect(voice.stopSpeaking).not.toHaveBeenCalled();
+      expect(chat.notifyInterrupted).not.toHaveBeenCalled();
       expect(chat.processMessage).not.toHaveBeenCalled();
-      component.stopCapture();
-      tick(1000);
-      expect(plugin.start).toHaveBeenCalledTimes(1);
+      expect(stream.feedCumulative).not.toHaveBeenCalled();
+      finish({matches: ['Нет']}); tick(200);
+      expect(voice.stopSpeaking).toHaveBeenCalledTimes(1);
+      expect(chat.processMessage).toHaveBeenCalledOnceWith('Нет');
     }));
 
     it('does not open the microphone after cancellation during the availability check', fakeAsync(() => {
@@ -258,14 +273,18 @@ describe('Voice button and auto conversation', () => {
       expect(sessions.length).toBe(3);
       speaking.next(true);
       expect(sessions[2].stop).not.toHaveBeenCalled();
+      voice.recentPlayback = {text: 'Доброе утро', started: Date.now()};
       sessions[2].onspeechstart();
+      tick(1000);
+      sessions[2].onresult({resultIndex: 0, results: [{0: {transcript: 'доброе ут'}, isFinal: false}]});
+      expect(voice.stopSpeaking).not.toHaveBeenCalled();
+      sessions[2].onresult({resultIndex: 0, results: [{0: {transcript: 'Доброе утро расскажи пр'}, isFinal: false}]});
       expect(voice.stopSpeaking).toHaveBeenCalledTimes(1);
       speaking.next(false);
-      sessions[2].onresult({resultIndex: 0, results: [{0: {transcript: 'Расск'}, isFinal: false}]});
-      finish(sessions[2], 'Расскажи');
+      finish(sessions[2], 'Доброе утро расскажи про море');
       tick(200);
       expect(sessions.length).toBe(4);
-      expect(chat.processMessage.calls.allArgs()).toEqual([['Привет'], ['Расскажи']]);
+      expect(chat.processMessage.calls.allArgs()).toEqual([['Привет'], ['расскажи про море']]);
     }));
     it('recovers when Web Speech omits onend and ignores callbacks from the expired take', fakeAsync(() => {
       startAuto();
@@ -310,20 +329,66 @@ describe('Voice button and auto conversation', () => {
     component.autoMode=false; await component.onAutoModeChange();
     expect(voice.cancelStreamRecording).toHaveBeenCalled();
   });
-  it('keeps the first syllable on the GigaAM stream when VAD interrupts playback', async () => {
-    chat.processMessage.and.callFake(() => speaking.next(true));
-    component.autoMode=true; await component.onAutoModeChange();
-    speechEnd.next(); await flush();
-    expect(voice.startRecordingFromStream).toHaveBeenCalledTimes(2);
+  it('waits for GigaAM words and rejects noise and delayed speaker echo', async () => {
+    speaking.next(true);
     voice.recentPlayback = {text: 'Доброе утро', started: Date.now()};
+    component.autoMode = true; await component.onAutoModeChange();
+    for (const text of ['', '...', 'Доброе утро']) {
+      speechStart.next();
+      expect(voice.stopSpeaking).not.toHaveBeenCalled();
+      if (text === 'Доброе утро') voice.recentPlayback = undefined;
+      gigaam.transcribe.and.resolveTo(text);
+      speechEnd.next(); await flush();
+    }
+    expect(voice.stopSpeaking).not.toHaveBeenCalled();
+    expect(chat.notifyInterrupted).not.toHaveBeenCalled();
+    expect(chat.processMessage).not.toHaveBeenCalled();
+    expect(stream.feedCumulative).not.toHaveBeenCalled();
     speechStart.next();
-    expect(voice.stopSpeaking).toHaveBeenCalledTimes(1);
-    speaking.next(false);
-    expect(voice.startRecordingFromStream).toHaveBeenCalledTimes(2);
+    expect(voice.stopSpeaking).not.toHaveBeenCalled();
     gigaam.transcribe.and.resolveTo('Другой вопрос');
     speechEnd.next(); await flush();
-    expect(chat.processMessage.calls.allArgs()).toEqual([['Привет'], ['Другой вопрос']]);
-    expect(voice.startRecordingFromStream).toHaveBeenCalledTimes(3);
+    expect(voice.stopSpeaking).toHaveBeenCalledTimes(1);
+    expect(chat.processMessage).toHaveBeenCalledOnceWith('Другой вопрос');
+    expect(voice.startRecordingFromStream).toHaveBeenCalledTimes(5);
+    component.ngOnDestroy();
+  });
+  it('checks GigaAM previews during a reply without cutting the final recording', async () => {
+    component.autoMode = true; await component.onAutoModeChange();
+    const sample = new AudioBuffer({length: 12000, sampleRate: 16000});
+    preview.next(sample);
+    expect(gigaam.transcribePreview).not.toHaveBeenCalled();
+    speaking.next(true);
+    voice.recentPlayback = {text: 'Сейчас расскажу о планетах'};
+    speechStart.next();
+    gigaam.transcribePreview.and.resolveTo('сейчас расскажу');
+    preview.next(sample); preview.next(sample); await flush();
+    expect(gigaam.transcribePreview).toHaveBeenCalledOnceWith(sample, 'ru');
+    expect(voice.stopSpeaking).not.toHaveBeenCalled();
+    gigaam.transcribePreview.and.resolveTo('Стоп');
+    preview.next(sample); await flush();
+    expect(voice.stopSpeaking).toHaveBeenCalledTimes(1);
+    expect(voice.stopRecordingFromStream).not.toHaveBeenCalled();
+    expect(chat.processMessage).not.toHaveBeenCalled();
+    speaking.next(false);
+    gigaam.transcribe.and.resolveTo('Стоп, ещё раз');
+    speechEnd.next(); await flush();
+    expect(chat.processMessage).toHaveBeenCalledOnceWith('Стоп, ещё раз');
+    expect(voice.stopSpeaking).toHaveBeenCalledTimes(1);
+    component.ngOnDestroy();
+  });
+
+  it('ignores a GigaAM preview that completes in a different turn', async () => {
+    let finish!: (value: string) => void;
+    gigaam.transcribePreview.and.returnValue(new Promise<string>(resolve => finish = resolve));
+    gigaam.transcribe.and.resolveTo('');
+    speaking.next(true);
+    component.autoMode = true; await component.onAutoModeChange();
+    speechStart.next(); preview.next(new AudioBuffer({length: 12000, sampleRate: 16000}));
+    speechEnd.next(); await flush();
+    finish('Стоп'); await flush();
+    expect(voice.stopSpeaking).not.toHaveBeenCalled();
+    expect(chat.processMessage).not.toHaveBeenCalled();
     component.ngOnDestroy();
   });
   it('turning Auto off during recognition discards stale text', async () => {

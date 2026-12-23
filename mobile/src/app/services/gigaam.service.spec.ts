@@ -8,6 +8,17 @@ describe('GigaAM language-driven model selection', () => {
     service = new GigaAmService({run: (fn: () => void) => fn()} as NgZone);
     request = spyOn<any>(service, 'request');
   });
+  it('resamples a preview to 16 kHz and sends it to the existing GigaAM worker', async () => {
+    const input = new AudioBuffer({length: 36000, sampleRate: 48000});
+    input.getChannelData(0).fill(0.1);
+    request.and.resolveTo('стоп');
+    expect(await service.transcribePreview(input, 'ru')).toBe('стоп');
+    expect(request).toHaveBeenCalledOnceWith('transcribe', 'ru', jasmine.any(Float32Array));
+    const samples = request.calls.mostRecent().args[2];
+    expect(samples.length).toBe(12000);
+    expect(samples[6000]).toBeCloseTo(0.1);
+  });
+
   it('opens the download dialog for the selected language without downloading', async () => {
     request.and.resolveTo(false);
     await service.checkLanguage('ru-RU');

@@ -25,6 +25,11 @@ export class VadService {
 
   private tickCount = 0;
 
+  private readonly preview = new Subject<AudioBuffer>();
+  readonly onSpeechPreview$ = this.preview.asObservable();
+  private previewChunks: Float32Array[] = [];
+  private previewSamples = 0;
+
   private readonly speechStartSubject = new Subject<void>();
   private readonly speechEndSubject = new Subject<void>();
 
@@ -84,9 +89,7 @@ export class VadService {
       this.scriptProcessor.connect(silentGain);
       silentGain.connect(this.audioContext.destination);
 
-      this.isSpeechActive = false;
-      this.aboveThresholdSince = null;
-      this.belowThresholdSince = null;
+      this.reset();
       this.tickCount = 0;
 
       this.scriptProcessor.onaudioprocess = (event: AudioProcessingEvent) => {
@@ -114,16 +117,37 @@ export class VadService {
     this.stream = null;
     this.audioContext?.close().catch(() => {});
     this.audioContext = null;
-    this.isSpeechActive = false;
-    this.aboveThresholdSince = null;
-    this.belowThresholdSince = null;
+    this.reset();
     console.log('[VAD] Stopped and cleaned up');
   }
 
   reset(): void {
+    this.previewChunks = [];
+    this.previewSamples = 0;
     this.isSpeechActive = false;
     this.aboveThresholdSince = null;
     this.belowThresholdSince = null;
+  }
+
+  // Use the same microphone as the final recording. Keep at most two
+  // seconds in memory and include the sound that preceded VAD confirmation.
+  private collectPreview(data: Float32Array): void {
+    if (!this.preview.observed || !this.audioContext ||
+        (!this.isSpeechActive && this.aboveThresholdSince === null)) {
+      this.previewChunks.length = 0;
+      this.previewSamples = 0;
+      return;
+    }
+    const rate = this.audioContext.sampleRate;
+    this.previewChunks.push(data.slice());
+    if (this.previewChunks.length * data.length > rate * 2) this.previewChunks.shift();
+    this.previewSamples += data.length;
+    if (!this.isSpeechActive || this.previewSamples < rate * 0.75) return;
+    this.previewSamples = 0;
+    const buffer = this.audioContext.createBuffer(1, this.previewChunks.length * data.length, rate);
+    const samples = buffer.getChannelData(0);
+    this.previewChunks.forEach((chunk, i) => samples.set(chunk, i * data.length));
+    this.ngZone.run(() => this.preview.next(buffer));
   }
 
   private processAudio(data: Float32Array): void {
@@ -183,13 +207,12 @@ export class VadService {
           this.belowThresholdSince = now;
           console.log(`[VAD] Silence detected (RMS=${rms.toFixed(4)}), waiting ${this.RELEASE_MS}ms…`);
         } else if (now - this.belowThresholdSince >= this.RELEASE_MS) {
-          this.isSpeechActive = false;
-          this.belowThresholdSince = null;
-          this.aboveThresholdSince = null;
+          this.reset();
           console.log(`[VAD] <<< SPEECH END`);
           this.ngZone.run(() => this.speechEndSubject.next());
         }
       }
     }
+    this.collectPreview(data);
   }
 }

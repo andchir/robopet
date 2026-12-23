@@ -62,6 +62,22 @@ Then build and run from Android Studio / Xcode.
 
 Voice recognition defaults to GigaAM (Russian v3 / English Multilingual). Download each model once using **Settings → Offline speech models**; progress is shown in a dialog. Afterwards recognition runs locally without internet. Hold/release the microphone button, or enable **Auto** to reply after a speech pause. See [BUILD.md](BUILD.md) for setup and offline limits.
 
+### Build a debug APK
+
+With JDK 21 and the [Android SDK prerequisites](BUILD.md#prerequisites) installed,
+run these commands from the repository root on Linux or macOS.
+
+```bash
+cd mobile
+npm ci  # first build or after dependency changes
+npm run build:android:debug
+```
+
+This runs [build-android-debug.sh](mobile/scripts/build-android-debug.sh) and
+prints the path to `mobile/android/app/build/outputs/apk/debug/app-debug.apk`.
+See [BUILD.md](BUILD.md#debug-apk-in-one-command) for direct shell invocation,
+Gradle options and installation.
+
 ### Offline AI speech with Piper
 
 Choose **Settings → Language**, select **Piper** under **AI voice**,

@@ -112,6 +112,12 @@ export class GigaAmService {
     } finally { this.transcribing.next(false); }
   }
 
+  /** Auto has already initialized the worker. A preview never replaces the final take. */
+  async transcribePreview(buffer: AudioBuffer, language: string): Promise<string> {
+    const audio = await this.resample(buffer);
+    return this.request('transcribe', language.startsWith('en') ? 'en' : 'ru', audio);
+  }
+
   private async decodeToFloat32(base64: string): Promise<Float32Array> {
     const binary = atob(base64);
     const bytes = new Uint8Array(binary.length);
@@ -125,7 +131,10 @@ export class GigaAmService {
       await decodeCtx.close();
     }
 
-    // Resample to 16000 using OfflineAudioContext.
+    return this.resample(audioBuffer);
+  }
+
+  private async resample(audioBuffer: AudioBuffer): Promise<Float32Array> {
     const frameCount = Math.ceil(audioBuffer.duration * 16000);
     const offlineCtx = new OfflineAudioContext(1, frameCount, 16000);
     const src = offlineCtx.createBufferSource();

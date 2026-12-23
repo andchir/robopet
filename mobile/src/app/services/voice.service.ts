@@ -25,10 +25,10 @@ export class VoiceService {
   private finishPlayback?: () => void;
   constructor(private supertonic: SupertonicService, private piper: PiperService) {}
 
-  /** Keep a short echo tail for speech callbacks delayed by the recognizer. */
+  /** Cover delayed results even when a recognizer omits speech-start. */
   get recentPlayback() {
     const playback = this.playback;
-    return playback?.ended !== undefined && Date.now() - playback.ended > 350 ? undefined : playback;
+    return playback?.ended !== undefined && Date.now() - playback.ended > 1500 ? undefined : playback;
   }
 
   private endPlayback(): void {

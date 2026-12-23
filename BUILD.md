@@ -92,15 +92,50 @@ npm ci
 
 ### Debug APK in one command
 
-From `mobile/` on Linux or macOS, run this after installing dependencies and whenever you change the app.
+On Linux or macOS, run [`mobile/scripts/build-android-debug.sh`](mobile/scripts/build-android-debug.sh)
+through npm from the `mobile/` directory after step 1. Repeat this command after changing the app.
 
 ```bash
 npm run build:android:debug
 ```
 
-This builds the production web assets, creates or syncs the Capacitor Android project, then runs Gradle's `:app:assembleDebug`. The signed debug APK is at `android/app/build/outputs/apk/debug/app-debug.apk` relative to `mobile/`.
+npm adds the local Capacitor CLI (`cap`) to `PATH`. To run the shell script directly
+from the repository root, change into `mobile/` first and include the same CLI on `PATH`.
 
-When `JAVA_HOME` is unset, the script uses `mobile/.cache/jdk-21` if present. On Linux it detects `~/Android/Sdk` by default. You can skip to step 6 after a successful build.
+```bash
+cd mobile
+PATH="$PWD/node_modules/.bin:$PATH" sh scripts/build-android-debug.sh
+```
+
+The script uses the current directory to find the project and its tools. If
+`JAVA_HOME` is unset, it looks for `.cache/jdk-21/bin/javac`. On Linux it detects
+`~/Android/Sdk` by default. For other SDK locations, set `ANDROID_HOME` to the SDK
+directory before running the build.
+
+The script runs `npm run build`, creates `android/` with `cap add android` on the
+first build or updates it with `cap sync android`, then runs Gradle's
+`:app:assembleDebug`. The first build needs internet access to download the
+Piper runtime and Gradle dependencies unless they are already cached.
+
+To pass options to Gradle, put them after `--` with npm or directly after the
+script name with `sh`. Either example below limits Gradle to two workers.
+
+```bash
+npm run build:android:debug -- --max-workers=2
+# Equivalent direct invocation from mobile/
+PATH="$PWD/node_modules/.bin:$PATH" sh scripts/build-android-debug.sh --max-workers=2
+```
+
+On success the script prints the absolute path to the signed debug APK.
+From `mobile/`, install it on a connected device with USB debugging enabled.
+
+```bash
+adb devices
+adb install -r android/app/build/outputs/apk/debug/app-debug.apk
+```
+
+The script handles steps 2–5 for a debug build. [Step 6](#step-6--install-and-run-on-a-device)
+also covers installation from the repository root and viewing logs.
 
 ## Step 2 — Build the web assets manually
 
@@ -354,9 +389,13 @@ Hold the microphone button and release to recognize. On the first permission req
 
 GigaAM uses energy-based pause detection in Auto. Speech lasting at least 280 ms followed by 800 ms of silence finishes the utterance and generates a reply. Background noise can affect detection. GigaAM requests acoustic echo cancellation and noise suppression on the shared microphone stream.
 
-In Auto, all three modes listen during replies. Speech onset interrupts synthesis or playback and cancels any pending online answer. The current microphone session continues to capture the new question. During the first 600 ms of overlapping playback and capture, Android and Web Speech allow up to 400 ms for a partial result to distinguish loudspeaker echo from the user. Recognized fragments matching the reply are filtered. Echo suppression depends on hardware and speaker volume. Disabling Auto discards pending recognition.
+All three modes keep listening during replies. Sound alone cannot interrupt playback or cancel a pending online answer. Auto waits for a word that differs from the robot’s speech. It accepts a final word, a word followed by another token, a stable repeated hypothesis, or a clear interruption command such as “stop” or “стоп”. Only final text goes to chat. Disabling Auto discards pending recognition.
 
-To check on a phone, try both Android recognition options and GigaAM with a long answer. Interrupt midway with a new question, then let the next answer finish in silence. Check for one reply per question, the complete last word, and no response to the robot's voice. Repeat with headphones to isolate loudspeaker feedback.
+During replies, GigaAM also checks up to two seconds of recent microphone audio roughly every 750 ms. It skips checks while the worker is busy with another preview and still uses the full recording after the pause. Android and Web Speech use the recognition results their engines provide.
+
+Echo filtering compares recognized words with overlapping and recently played replies. It can remove matching phrases around a user command. It does not identify a speaker by voice. Repeating the robot’s words may be filtered, and background speech or a badly mistranscribed echo can still be accepted.
+
+To check on a phone, try both Android recognition options and GigaAM with a long answer. Rustle paper during playback, then interrupt midway with a new question. Let the next answer finish in silence. Check for one reply per question, the complete last word, and no response to the robot's voice. Repeat with headphones to isolate loudspeaker feedback.
 
 `npm run build && npx cap sync android` copies all local worker/WASM assets to Android. Use a current Android System WebView with WebAssembly SIMD support. `npm run test:stt` checks feature extraction/CTC/chunking; the voice-button and VAD Jasmine specs cover pause timing, quick release, duplicate events, speech interruption, echo filtering, and stopping Auto during recognition.
 

@@ -184,7 +184,7 @@ describe('Chat API availability', () => {
     expect(responses[responses.length - 1]?.emotion).toBe('happy');
     service.processMessage('Расскажи про Марс'); expect(fetchSpy).toHaveBeenCalledTimes(1);
   }));
-  it('cancels the pending answer at speech onset before the next transcript is ready', fakeAsync(() => {
+  it('cancels the pending answer on a confirmed interruption before the next transcript is ready', fakeAsync(() => {
     let finish!: (response: Response) => void;
     fetchSpy.and.returnValue(new Promise<Response>(resolve => finish = resolve));
     service.processMessage('Расскажи про Марс');
